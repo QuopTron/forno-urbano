@@ -1,0 +1,111 @@
+{
+  "version": 1,
+  "actualizado": "2026-12-16",
+  "negocio": {
+    "nombre": "Forno Urbano",
+    "especialidad": "Pizzas Artesanales",
+    "whatsapp": "59157884267",
+    "whatsapp_visible": "57884267",
+    "direccion": "Av. Germán Mendoza esq. Destacamento 317",
+    "horario": "Jueves a domingo desde las 18:30",
+    "dias": ["Jueves", "Viernes", "Sábado", "Domingo"],
+    "hora_apertura": "18:30",
+    "delivery": true,
+    "tamano": {
+      "nombre": "Familiar",
+      "diametro_cm": 40,
+      "descripcion": "La pizza perfecta para compartir"
+    },
+    "moneda": "Bs"
+  },
+  "promociones": [
+    {
+      "id": "slice",
+      "nombre": "Slice de pizza",
+      "precio": 10,
+      "descripcion": "El sabor de siempre, en un solo slice.",
+      "llamado": "¡Ven por tu slice!"
+    }
+  ],
+  "productos": [
+    {
+      "id": "coqueta",
+      "nombre": "Coqueta de Jamón",
+      "categoria": "pizzas",
+      "ingredientes": ["Jamón", "Queso"],
+      "precio": 70,
+      "imagen": "assets/pizzas/coqueta.jpg",
+      "destacado": false,
+      "revisar": false
+    },
+    {
+      "id": "hawaiana",
+      "nombre": "Hawaiana",
+      "categoria": "pizzas",
+      "ingredientes": ["Jamón", "Piña"],
+      "precio": 75,
+      "imagen": "assets/pizzas/hawaiana.jpg",
+      "destacado": false,
+      "revisar": false
+    },
+    {
+      "id": "margarita",
+      "nombre": "Margarita",
+      "categoria": "pizzas",
+      "ingredientes": ["Jamón", "Tomate cherry", "Albahaca"],
+      "precio": 75,
+      "imagen": "assets/pizzas/margarita.jpg",
+      "destacado": false,
+      "revisar": false
+    },
+    {
+      "id": "atrevida",
+      "nombre": "Atrevida de Pepperoni",
+      "categoria": "pizzas",
+      "ingredientes": ["Pepperoni", "Queso"],
+      "precio": 75,
+      "imagen": "assets/pizzas/atrevida.jpg",
+      "destacado": true,
+      "revisar": true,
+      "nota_precio": "80 Bs en la imagen 1 y 75 Bs en la imagen 5"
+    },
+    {
+      "id": "deliciosa",
+      "nombre": "Deliciosa con Tocino",
+      "categoria": "pizzas",
+      "ingredientes": ["Tocino", "Choclo", "Queso"],
+      "precio": 75,
+      "imagen": "assets/pizzas/deliciosa.jpg",
+      "destacado": false,
+      "revisar": true,
+      "nota_precio": "80 Bs en la imagen 1 y 75 Bs en la imagen 5"
+    },
+    {
+      "id": "carnivora",
+      "nombre": "Súper Carnívora",
+      "categoria": "pizzas",
+      "ingredientes": ["Carne de res", "Tocino", "Jamón", "Queso"],
+      "precio": 85,
+      "imagen": "assets/pizzas/carnivora.jpg",
+      "destacado": true,
+      "revisar": false
+    },
+    {
+      "id": "criolla",
+      "nombre": "Criolla Chuquisaqueña",
+      "categoria": "pizzas",
+      "ingredientes": [
+        "Chorizo chuquisaqueño desmenuzado",
+        "Carne de res",
+        "Tomate",
+        "Pimentón",
+        "Cebolla",
+        "Locoto"
+      ],
+      "precio": 85,
+      "imagen": "assets/pizzas/criolla.jpg",
+      "destacado": true,
+      "revisar": false
+    }
+  ]
+}

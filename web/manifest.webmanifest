@@ -1,0 +1,20 @@
+{
+  "name": "Forno Urbano · Pizzas Artesanales",
+  "short_name": "Forno Urbano",
+  "description": "Pizzas artesanales tamaño familiar de 40 cm, slice a Bs 10 y delivery.",
+  "lang": "es",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#140d0b",
+  "theme_color": "#140d0b",
+  "icons": [
+    {
+      "src": "assets/logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

@@ -1,0 +1,85 @@
+{
+  "negocio": {
+    "nombre": "Forno Urbano",
+    "especialidad": "Pizzas Artesanales",
+    "whatsapp": "57884267",
+    "direccion": "Av. Germán Mendoza esq. Destacamento 317",
+    "horario": "Jueves a domingo desde las 18:30",
+    "delivery": true,
+    "tamano": {
+      "nombre": "Familiar",
+      "diametro_cm": 40
+    }
+  },
+  "promociones": [
+    {
+      "nombre": "Slice de pizza",
+      "precio_bs": 10,
+      "descripcion": "El sabor de siempre, en un solo slice."
+    }
+  ],
+  "menu": [
+    {
+      "id": 1,
+      "nombre": "Coqueta de Jamón",
+      "ingredientes": ["Jamón", "Queso"],
+      "precio_bs": 70,
+      "nota_precio": "Confirmado en ambas imágenes",
+      "foto": "img1_izq_1 | img5_col_izq_1"
+    },
+    {
+      "id": 2,
+      "nombre": "Hawaiana",
+      "ingredientes": ["Jamón", "Piña"],
+      "precio_bs": 75,
+      "nota_precio": "Solo aparece en la imagen 1",
+      "foto": "img1_der_1"
+    },
+    {
+      "id": 3,
+      "nombre": "Margarita",
+      "ingredientes": ["Jamón", "Tomate cherry", "Albahaca"],
+      "precio_bs": 75,
+      "nota_precio": "Solo aparece en la imagen 1",
+      "foto": "img1_izq_2"
+    },
+    {
+      "id": 4,
+      "nombre": "Atrevida de Pepperoni",
+      "ingredientes": ["Pepperoni", "Queso"],
+      "precio_bs": null,
+      "nota_precio": "80 Bs en imagen 1, 75 Bs en imagen 5. Confirmar.",
+      "foto": "img1_der_2 | img5_col_izq_2"
+    },
+    {
+      "id": 5,
+      "nombre": "Deliciosa con Tocino",
+      "ingredientes": ["Tocino", "Choclo", "Queso"],
+      "precio_bs": null,
+      "nota_precio": "80 Bs en imagen 1, 75 Bs en imagen 5. Confirmar.",
+      "foto": "img1_izq_3 | img5_col_izq_3"
+    },
+    {
+      "id": 6,
+      "nombre": "Súper Carnívora",
+      "ingredientes": ["Carne de res", "Tocino", "Jamón"],
+      "precio_bs": 85,
+      "nota_precio": "Confirmado. La imagen 5 agrega queso.",
+      "foto": "img1_der_3 | img5_col_der_1"
+    },
+    {
+      "id": 7,
+      "nombre": "Criolla Chuquisaqueña",
+      "ingredientes": [
+        "Chorizo chuquisaqueño desmenuzado",
+        "Carne de res",
+        "Cebolla y pimiento retostados",
+        "Rodajas de tomate",
+        "Locoto"
+      ],
+      "precio_bs": 85,
+      "nota_precio": "Confirmado. Ingredientes cruzados de ambas imágenes.",
+      "foto": "img1_izq_4 | img5_col_der_2"
+    }
+  ]
+}
