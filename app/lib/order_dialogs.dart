@@ -1,0 +1,1329 @@
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'api.dart';
+import 'app_state.dart';
+import 'models.dart';
+import 'theme.dart';
+import 'utils.dart';
+import 'widgets.dart';
+
+// ============================================================
+// CARRITO + DATOS DE ENTREGA (modal)
+// ============================================================
+class CartDialog extends StatefulWidget {
+  const CartDialog({super.key});
+
+  @override
+  State<CartDialog> createState() => _CartDialogState();
+}
+
+class _CartDialogState extends State<CartDialog> {
+  final _nombre = TextEditingController();
+  final _telefono = TextEditingController();
+  final _direccion = TextEditingController();
+  final _notas = TextEditingController();
+  final _formKey = GlobalKey<FormState>();
+  String _metodo = 'delivery';
+  bool _enviando = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _nombre.dispose();
+    _telefono.dispose();
+    _direccion.dispose();
+    _notas.dispose();
+    super.dispose();
+  }
+
+  Future<void> _confirmar(AppState state) async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() {
+      _enviando = true;
+      _error = null;
+    });
+    try {
+      final pedido = await Api.createOrder(
+        items: state.cartItemsPayload,
+        nombre: _nombre.text,
+        telefono: _telefono.text,
+        metodo: _metodo,
+        direccion: _metodo == 'delivery' ? _direccion.text : null,
+        notas: _notas.text,
+      );
+      state.clearCart();
+      await state.setActiveOrder(pedido);
+      if (mounted) Navigator.of(context).pop<Pedido>(pedido);
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'No se pudo crear el pedido. Intenta de nuevo.');
+      }
+    } finally {
+      if (mounted) setState(() => _enviando = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final negocio = state.menu?.negocio;
+    final items = state.cart.entries.toList();
+    final total = state.cartTotal;
+
+    return ModalShell(
+      title: 'Tu pedido',
+      icon: Icons.shopping_bag_rounded,
+      iconColor: Brand.rojo,
+      maxWidth: 560,
+      footer: items.isEmpty
+          ? null
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_error != null) ...[
+                  ErrorBox(message: _error!),
+                  const SizedBox(height: 10),
+                ],
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text('Total',
+                          style: TextStyle(
+                              color: Brand.textoSuave,
+                              fontWeight: FontWeight.w600)),
+                    ),
+                    Text(formatBs(total),
+                        style: const TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w900,
+                            color: Brand.rojo)),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                FilledButton.icon(
+                  onPressed: _enviando ? null : () => _confirmar(state),
+                  icon: _enviando
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: Colors.white))
+                      : const Icon(Icons.check_circle_rounded),
+                  label: Text(_enviando
+                      ? 'Creando pedido...'
+                      : 'Confirmar pedido · ${formatBs(total)}'),
+                ),
+              ],
+            ),
+      child: items.isEmpty
+          ? Padding(
+              padding: const EdgeInsets.symmetric(vertical: 26),
+              child: Column(
+                children: [
+                  const BrandIcon(Icons.shopping_bag_outlined,
+                      color: Brand.textoSuave, size: 34, padding: 14),
+                  const SizedBox(height: 12),
+                  const Text('Tu carrito está vacío.',
+                      style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 16,
+                          color: Brand.texto)),
+                  const SizedBox(height: 4),
+                  const Text('Agrega una pizza o un slice para empezar.',
+                      style: TextStyle(color: Brand.textoSuave)),
+                  const SizedBox(height: 16),
+                  OutlinedButton.icon(
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.local_pizza_rounded),
+                    label: const Text('Ver el menú'),
+                  ),
+                ],
+              ),
+            )
+          : Form(
+              key: _formKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ...items.map((e) {
+                    final p = state.productById(e.key);
+                    if (p == null) return const SizedBox.shrink();
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Row(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: ProductImage(p.imagen,
+                                width: 56, height: 56),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(p.nombre,
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        color: Brand.texto)),
+                                Text(
+                                  '${formatBs(p.precio)} c/u · ${formatBs(p.precio * e.value)}',
+                                  style: const TextStyle(
+                                      color: Brand.textoSuave, fontSize: 13),
+                                ),
+                              ],
+                            ),
+                          ),
+                          QtyStepper(
+                            value: e.value,
+                            onMinus: () => state.setQty(p.id, e.value - 1),
+                            onPlus: () => state.setQty(p.id, e.value + 1),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                  const Divider(height: 22),
+                  const Text('¿Cómo quieres recibir tu pedido?',
+                      style: TextStyle(
+                          fontWeight: FontWeight.w800, color: Brand.texto)),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _MetodoCard(
+                          icon: Icons.delivery_dining_rounded,
+                          color: Brand.naranja,
+                          titulo: 'Delivery',
+                          subtitulo: 'Por motito',
+                          selected: _metodo == 'delivery',
+                          onTap: () => setState(() => _metodo = 'delivery'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _MetodoCard(
+                          icon: Icons.storefront_rounded,
+                          color: Brand.verdeOscuro,
+                          titulo: 'Recojo',
+                          subtitulo: 'En el local',
+                          selected: _metodo == 'recojo',
+                          onTap: () => setState(() => _metodo = 'recojo'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    controller: _nombre,
+                    textInputAction: TextInputAction.next,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: const InputDecoration(
+                      labelText: 'Tu nombre',
+                      prefixIcon: Icon(Icons.person_rounded,
+                          color: Brand.rojo),
+                    ),
+                    validator: (v) => (v == null || v.trim().length < 2)
+                        ? 'Escribe tu nombre.'
+                        : null,
+                  ),
+                  const SizedBox(height: 10),
+                  TextFormField(
+                    controller: _telefono,
+                    keyboardType: TextInputType.phone,
+                    textInputAction: TextInputAction.next,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.allow(RegExp(r'[0-9 +]')),
+                    ],
+                    decoration: const InputDecoration(
+                      labelText: 'Teléfono / WhatsApp',
+                      prefixIcon:
+                          Icon(Icons.phone_rounded, color: Brand.verdeOscuro),
+                    ),
+                    validator: (v) {
+                      final digits = (v ?? '').replaceAll(RegExp(r'\D'), '');
+                      return digits.length < 6
+                          ? 'Escribe un teléfono válido.'
+                          : null;
+                    },
+                  ),
+                  if (_metodo == 'delivery') ...[
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: _direccion,
+                      textInputAction: TextInputAction.next,
+                      decoration: InputDecoration(
+                        labelText: 'Dirección de entrega',
+                        hintText: 'Calle, número, zona o referencia',
+                        prefixIcon: const Icon(Icons.location_on_rounded,
+                            color: Brand.rojo),
+                        helperText: negocio != null
+                            ? 'Local: ${negocio.direccion}'
+                            : null,
+                      ),
+                      validator: (v) => (v == null || v.trim().length < 4)
+                          ? 'Escribe tu dirección para el delivery.'
+                          : null,
+                    ),
+                  ] else if (negocio != null) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Brand.verdeOscuro.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                            color: Brand.verdeOscuro.withValues(alpha: 0.25)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.location_on_rounded,
+                              color: Brand.verdeOscuro, size: 20),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Recoges en: ${negocio.direccion}',
+                              style: const TextStyle(
+                                  color: Brand.texto,
+                                  fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 10),
+                  TextFormField(
+                    controller: _notas,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Notas (opcional)',
+                      hintText: 'Ej: sin cebolla, tocar el timbre...',
+                      prefixIcon: Icon(Icons.edit_note_rounded,
+                          color: Brand.amarillo),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'El pago es con QR. Al confirmar el pedido te mostramos el QR y subes tu comprobante.',
+                    style: TextStyle(color: Brand.textoSuave, fontSize: 12.5),
+                  ),
+                ],
+              ),
+            ),
+    );
+  }
+}
+
+class _MetodoCard extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final String titulo;
+  final String subtitulo;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _MetodoCard({
+    required this.icon,
+    required this.color,
+    required this.titulo,
+    required this.subtitulo,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        decoration: BoxDecoration(
+          color: selected ? color.withValues(alpha: 0.10) : Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: selected ? color : Brand.borde,
+            width: selected ? 2 : 1,
+          ),
+        ),
+        child: Row(
+          children: [
+            BrandIcon(icon, color: color, size: 22),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(titulo,
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w800, color: Brand.texto)),
+                  Text(subtitulo,
+                      style: const TextStyle(
+                          color: Brand.textoSuave, fontSize: 12)),
+                ],
+              ),
+            ),
+            Icon(
+              selected
+                  ? Icons.radio_button_checked_rounded
+                  : Icons.radio_button_off_rounded,
+              color: selected ? color : Brand.borde,
+              size: 20,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ============================================================
+// PAGO CON QR + COMPROBANTE (modal)
+// ============================================================
+class PayDialog extends StatefulWidget {
+  final Pedido pedido;
+  const PayDialog({super.key, required this.pedido});
+
+  @override
+  State<PayDialog> createState() => _PayDialogState();
+}
+
+class _PayDialogState extends State<PayDialog> {
+  late Pedido _pedido;
+  Uint8List? _qr;
+  bool _cargandoQr = true;
+  String? _qrError;
+  String? _proofDataUrl;
+  Uint8List? _proofBytes;
+  bool _subiendo = false;
+  String? _error;
+  SafeTimer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _pedido = widget.pedido;
+    _cargarQr();
+    _timer = SafeTimer(const Duration(seconds: 7), _refrescar);
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _refrescar() async {
+    try {
+      final p = await Api.getOrder(_pedido.codigo);
+      if (!mounted) return;
+      if (p.estado != _pedido.estado || p.pagoEstado != _pedido.pagoEstado) {
+        setState(() => _pedido = p);
+      }
+      AppScope.read(context).updateActiveOrder(p);
+    } catch (_) {}
+  }
+
+  Future<void> _cargarQr() async {
+    final state = AppScope.read(context);
+    if (!state.config.qrDisponible) {
+      // Revisa si el dueño ya subió el QR.
+      await state.refreshConfig();
+      if (!mounted) return;
+      if (!state.config.qrDisponible) {
+        setState(() {
+          _cargandoQr = false;
+          _qrError = 'Aún no hay QR de pago cargado.';
+        });
+        return;
+      }
+    }
+    setState(() {
+      _cargandoQr = true;
+      _qrError = null;
+    });
+    try {
+      final bytes = await Api.getQr();
+      if (mounted) setState(() => _qr = bytes);
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _qrError = e.message);
+    } finally {
+      if (mounted) setState(() => _cargandoQr = false);
+    }
+  }
+
+  Future<void> _elegirComprobante() async {
+    setState(() => _error = null);
+    try {
+      final dataUrl = await pickImageDataUrl();
+      if (dataUrl == null || !mounted) return;
+      final base64Part = dataUrl.split(',').last;
+      setState(() {
+        _proofDataUrl = dataUrl;
+        _proofBytes = base64Decode(base64Part);
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() =>
+            _error = e.toString().replaceFirst('Exception: ', ''));
+      }
+    }
+  }
+
+  Future<void> _enviarComprobante() async {
+    final dataUrl = _proofDataUrl;
+    if (dataUrl == null) return;
+    setState(() {
+      _subiendo = true;
+      _error = null;
+    });
+    try {
+      final p = await Api.uploadProof(_pedido.codigo, dataUrl);
+      if (!mounted) return;
+      setState(() {
+        _pedido = p;
+        _proofDataUrl = null;
+        _proofBytes = null;
+      });
+      await AppScope.read(context).updateActiveOrder(p);
+      if (mounted) {
+        showToast(context, 'Comprobante enviado. El local lo revisará.');
+      }
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'No se pudo enviar el comprobante.');
+    } finally {
+      if (mounted) setState(() => _subiendo = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final negocio = state.menu?.negocio;
+    final pago = _pedido.pagoEstado;
+    final confirmado = pago == 'confirmado';
+    final enRevision = pago == 'en_revision';
+    final rechazado = pago == 'rechazado';
+
+    return ModalShell(
+      title: 'Pagar con QR',
+      icon: Icons.qr_code_2_rounded,
+      iconColor: Brand.azul,
+      maxWidth: 520,
+      footer: confirmado
+          ? Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => Navigator.of(context).pop('track'),
+                    icon: const Icon(Icons.receipt_long_rounded),
+                    label: const Text('Ver seguimiento'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.check_rounded),
+                    label: const Text('Listo'),
+                  ),
+                ),
+              ],
+            )
+          : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Resumen del pedido
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: Brand.borde),
+            ),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.confirmation_number_rounded,
+                        color: Brand.rojo, size: 20),
+                    const SizedBox(width: 8),
+                    const Text('Código: ',
+                        style: TextStyle(color: Brand.textoSuave)),
+                    Text(_pedido.codigo,
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 1.2,
+                            color: Brand.texto)),
+                    const Spacer(),
+                    Text(formatBs(_pedido.total,
+                        negocio?.moneda ?? 'Bs'),
+                        style: const TextStyle(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w900,
+                            color: Brand.rojo)),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Icon(
+                      _pedido.metodo == 'delivery'
+                          ? Icons.delivery_dining_rounded
+                          : Icons.storefront_rounded,
+                      size: 18,
+                      color: _pedido.metodo == 'delivery'
+                          ? Brand.naranja
+                          : Brand.verdeOscuro,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      _pedido.metodo == 'delivery'
+                          ? 'Delivery por motito'
+                          : 'Recojo en el local',
+                      style: const TextStyle(
+                          color: Brand.texto, fontWeight: FontWeight.w600),
+                    ),
+                    const Spacer(),
+                    StatusBadge(
+                      label: estadoLabels[_pedido.estado] ?? _pedido.estado,
+                      color: estadoColor(_pedido.estado),
+                      icon: estadoIcon(_pedido.estado),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          if (confirmado)
+            _Banner(
+              color: Brand.verdeOscuro,
+              icon: Icons.verified_rounded,
+              title: '¡Pago confirmado!',
+              message: _pedido.estado == 'en_camino'
+                  ? 'Tu pedido ya va en camino.'
+                  : _pedido.estado == 'listo_recojo'
+                      ? 'Tu pedido está listo para recoger.'
+                      : _pedido.estado == 'entregado'
+                          ? 'Pedido entregado. ¡Buen provecho!'
+                          : 'El local ya confirmó tu pago y prepara tu pedido.',
+            )
+          else if (enRevision)
+            _Banner(
+              color: Brand.azul,
+              icon: Icons.hourglass_top_rounded,
+              title: 'Comprobante enviado',
+              message:
+                  'El local está revisando tu comprobante. Esta ventana se actualiza sola cuando lo confirman.',
+            )
+          else if (rechazado)
+            _Banner(
+              color: Brand.rojo,
+              icon: Icons.report_problem_rounded,
+              title: 'Pago rechazado',
+              message:
+                  'El local no pudo confirmar tu comprobante. Sube una foto nueva o consulta por WhatsApp.',
+            )
+          else
+            _Banner(
+              color: Brand.amarillo,
+              icon: Icons.qr_code_scanner_rounded,
+              title: 'Escanea el QR y paga',
+              message:
+                  'Paga el total (${formatBs(_pedido.total, negocio?.moneda ?? 'Bs')}) con el QR y luego sube la foto de tu comprobante.',
+            ),
+
+          // QR
+          if (!confirmado && !enRevision) ...[
+            const SizedBox(height: 12),
+            if (_cargandoQr)
+              const LoadingBox(label: 'Cargando QR...')
+            else if (_qr != null)
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: Brand.borde),
+                ),
+                child: Column(
+                  children: [
+                    BytesImage(_qr!, height: 250),
+                    const SizedBox(height: 6),
+                    const Text('Toca la imagen para ampliarla',
+                        style:
+                            TextStyle(color: Brand.textoSuave, fontSize: 12)),
+                  ],
+                ),
+              )
+            else
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Brand.amarillo.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(16),
+                  border:
+                      Border.all(color: Brand.amarillo.withValues(alpha: 0.4)),
+                ),
+                child: Column(
+                  children: [
+                    const BrandIcon(Icons.qr_code_2_rounded,
+                        color: Brand.amarillo, size: 32, padding: 12),
+                    const SizedBox(height: 8),
+                    Text(
+                      _qrError ?? 'Aún no hay QR de pago cargado.',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w800, color: Brand.texto),
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Pide el QR por WhatsApp o paga directamente en el local.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Brand.textoSuave, fontSize: 13),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                                backgroundColor: Brand.verdeOscuro),
+                            onPressed: negocio == null
+                                ? null
+                                : () => openWhatsapp(
+                                    negocio.whatsapp,
+                                    'Hola, quiero pagar mi pedido ${_pedido.codigo} (${formatBs(_pedido.total)}). ¿Me pasan el QR?'),
+                            icon: const Icon(Icons.chat_rounded),
+                            label: const Text('Pedir QR'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        IconButton.outlined(
+                          tooltip: 'Reintentar',
+                          onPressed: _cargarQr,
+                          icon: const Icon(Icons.refresh_rounded),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            if (state.config.pagoNota.trim().isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Brand.azul.withValues(alpha: 0.07),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: Brand.azul.withValues(alpha: 0.25)),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(Icons.info_rounded,
+                        color: Brand.azul, size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(state.config.pagoNota,
+                          style: const TextStyle(color: Brand.texto)),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: 14),
+            const Text('Sube tu comprobante de pago',
+                style: TextStyle(
+                    fontWeight: FontWeight.w800, color: Brand.texto)),
+            const SizedBox(height: 4),
+            const Text(
+              'Foto o captura del pago realizado. El local lo revisa y confirma tu pedido.',
+              style: TextStyle(color: Brand.textoSuave, fontSize: 12.5),
+            ),
+            const SizedBox(height: 10),
+            if (_proofBytes != null)
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: Brand.borde),
+                ),
+                child: Row(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: Image.memory(_proofBytes!,
+                          width: 72, height: 72, fit: BoxFit.cover),
+                    ),
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Text('Comprobante listo para enviar.',
+                          style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: Brand.texto)),
+                    ),
+                    TextButton(
+                      onPressed: _subiendo ? null : _elegirComprobante,
+                      child: const Text('Cambiar'),
+                    ),
+                  ],
+                ),
+              )
+            else
+              OutlinedButton.icon(
+                onPressed: _elegirComprobante,
+                icon: const Icon(Icons.upload_file_rounded),
+                label: const Text('Elegir foto del comprobante'),
+              ),
+            if (_error != null) ...[
+              const SizedBox(height: 10),
+              ErrorBox(message: _error!),
+            ],
+            if (_proofDataUrl != null) ...[
+              const SizedBox(height: 10),
+              FilledButton.icon(
+                onPressed: _subiendo ? null : _enviarComprobante,
+                icon: _subiendo
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                            strokeWidth: 2, color: Colors.white))
+                    : const Icon(Icons.send_rounded),
+                label: Text(_subiendo
+                    ? 'Enviando...'
+                    : 'Enviar comprobante'),
+              ),
+            ],
+          ],
+
+          if (enRevision || confirmado) ...[
+            const SizedBox(height: 12),
+            TextButton.icon(
+              onPressed: _refrescar,
+              icon: const Icon(Icons.refresh_rounded, size: 18),
+              label: const Text('Actualizar estado'),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _Banner extends StatelessWidget {
+  final Color color;
+  final IconData icon;
+  final String title;
+  final String message;
+
+  const _Banner({
+    required this.color,
+    required this.icon,
+    required this.title,
+    required this.message,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.09),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          BrandIcon(icon, color: color, size: 20, padding: 8),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title,
+                    style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: color,
+                        fontSize: 15)),
+                const SizedBox(height: 2),
+                Text(message,
+                    style: const TextStyle(color: Brand.texto, fontSize: 13)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ============================================================
+// SEGUIMIENTO DEL PEDIDO (modal)
+// ============================================================
+class TrackDialog extends StatefulWidget {
+  final String? codigoInicial;
+  const TrackDialog({super.key, this.codigoInicial});
+
+  @override
+  State<TrackDialog> createState() => _TrackDialogState();
+}
+
+class _TrackDialogState extends State<TrackDialog> {
+  late final TextEditingController _code;
+  Pedido? _pedido;
+  bool _cargando = false;
+  String? _error;
+  SafeTimer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    final code = widget.codigoInicial ??
+        AppScope.read(context).activeOrder?.codigo ??
+        '';
+    _code = TextEditingController(text: code);
+    if (code.isNotEmpty) _buscar(code);
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _code.dispose();
+    super.dispose();
+  }
+
+  Future<void> _buscar(String codigo) async {
+    final code = codigo.trim().toUpperCase();
+    if (code.length < 4) {
+      setState(() => _error = 'Escribe el código de tu pedido.');
+      return;
+    }
+    setState(() {
+      _cargando = true;
+      _error = null;
+    });
+    _timer?.cancel();
+    try {
+      final p = await Api.getOrder(code);
+      if (!mounted) return;
+      setState(() {
+        _pedido = p;
+        _cargando = false;
+      });
+      AppScope.read(context).updateActiveOrder(p);
+      _timer = SafeTimer(const Duration(seconds: 8), () => _refrescar(code));
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          _cargando = false;
+          _pedido = null;
+          _error = e.message;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _cargando = false;
+          _error = 'No se pudo consultar el pedido.';
+        });
+      }
+    }
+  }
+
+  Future<void> _refrescar(String codigo) async {
+    try {
+      final p = await Api.getOrder(codigo);
+      if (!mounted) return;
+      if (p.estado != _pedido?.estado || p.pagoEstado != _pedido?.pagoEstado) {
+        setState(() => _pedido = p);
+        AppScope.read(context).updateActiveOrder(p);
+      }
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final negocio = state.menu?.negocio;
+    return ModalShell(
+      title: 'Seguir mi pedido',
+      icon: Icons.receipt_long_rounded,
+      iconColor: Brand.amarillo,
+      maxWidth: 520,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _code,
+                  textCapitalization: TextCapitalization.characters,
+                  onSubmitted: _buscar,
+                  decoration: const InputDecoration(
+                    labelText: 'Código del pedido',
+                    hintText: 'Ej: A1B2C3D4',
+                    prefixIcon:
+                        Icon(Icons.confirmation_number_rounded, color: Brand.rojo),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton(
+                onPressed: _cargando ? null : () => _buscar(_code.text),
+                child: const Text('Buscar'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (_cargando) const LoadingBox(label: 'Buscando pedido...'),
+          if (_error != null) ErrorBox(message: _error!),
+          if (_pedido != null) ..._contenido(_pedido!, negocio?.moneda ?? 'Bs'),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _contenido(Pedido p, String moneda) {
+    final pasos = p.metodo == 'delivery'
+        ? ['esperando_pago', 'pago_en_revision', 'confirmado', 'en_preparacion', 'en_camino', 'entregado']
+        : ['esperando_pago', 'pago_en_revision', 'confirmado', 'en_preparacion', 'listo_recojo', 'entregado'];
+    final cancelado = p.estado == 'cancelado';
+    final idx = pasos.indexOf(p.estado);
+
+    return [
+      Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: Brand.borde),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text('Pedido ${p.codigo}',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w900,
+                          fontSize: 16,
+                          letterSpacing: 0.8,
+                          color: Brand.texto)),
+                ),
+                StatusBadge(
+                  label: estadoLabels[p.estado] ?? p.estado,
+                  color: estadoColor(p.estado),
+                  icon: estadoIcon(p.estado),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            InfoRow(
+              icon: p.metodo == 'delivery'
+                  ? Icons.delivery_dining_rounded
+                  : Icons.storefront_rounded,
+              color: p.metodo == 'delivery' ? Brand.naranja : Brand.verdeOscuro,
+              label: p.metodo == 'delivery'
+                  ? 'Delivery por motito'
+                  : 'Recojo en el local',
+              value: p.metodo == 'delivery'
+                  ? (p.direccion ?? '')
+                  : (negocioDireccion ?? ''),
+            ),
+            const SizedBox(height: 6),
+            InfoRow(
+              icon: Icons.payments_rounded,
+              color: Brand.verdeOscuro,
+              label: 'Total',
+              value: formatBs(p.total, moneda),
+            ),
+            const SizedBox(height: 6),
+            InfoRow(
+              icon: Icons.verified_user_rounded,
+              color: pagoColor(p.pagoEstado),
+              label: pagoLabels[p.pagoEstado] ?? p.pagoEstado,
+            ),
+            if (p.notas != null && p.notas!.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              InfoRow(
+                icon: Icons.edit_note_rounded,
+                color: Brand.amarillo,
+                label: 'Notas',
+                value: p.notas!,
+              ),
+            ],
+            const Divider(height: 20),
+            ...p.items.map((it) => Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Row(
+                    children: [
+                      Text('${it.cantidad}x ',
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              color: Brand.rojo)),
+                      Expanded(
+                        child: Text(it.nombre,
+                            style: const TextStyle(color: Brand.texto)),
+                      ),
+                      Text(formatBs(it.subtotal, moneda),
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: Brand.texto)),
+                    ],
+                  ),
+                )),
+          ],
+        ),
+      ),
+      const SizedBox(height: 12),
+      if (cancelado)
+        _Banner(
+          color: Brand.rojo,
+          icon: Icons.cancel_rounded,
+          title: 'Pedido cancelado',
+          message: 'Este pedido fue cancelado. Si tienes dudas, escríbenos por WhatsApp.',
+        )
+      else
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: Brand.borde),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Estado de tu pedido',
+                  style: TextStyle(
+                      fontWeight: FontWeight.w800, color: Brand.texto)),
+              const SizedBox(height: 10),
+              ...List.generate(pasos.length, (i) {
+                final e = pasos[i];
+                final hecho = idx >= 0 && i <= idx;
+                final actual = i == idx;
+                final color = hecho ? estadoColor(e) : Brand.borde;
+                return IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Column(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(6),
+                            decoration: BoxDecoration(
+                              color: hecho
+                                  ? color.withValues(alpha: 0.14)
+                                  : Brand.crema,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                  color: hecho ? color : Brand.borde,
+                                  width: actual ? 2 : 1),
+                            ),
+                            child: Icon(
+                              hecho
+                                  ? (actual
+                                      ? estadoIcon(e)
+                                      : Icons.check_rounded)
+                                  : Icons.circle_outlined,
+                              size: 16,
+                              color: hecho ? color : Brand.textoSuave,
+                            ),
+                          ),
+                          if (i < pasos.length - 1)
+                            Expanded(
+                              child: Container(
+                                width: 2,
+                                margin: const EdgeInsets.symmetric(vertical: 2),
+                                color: idx > i
+                                    ? estadoColor(pasos[i + 1])
+                                    : Brand.borde,
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(width: 10),
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12, top: 4),
+                        child: Text(
+                          e == 'listo_recojo' && p.metodo == 'recojo'
+                              ? 'Listo para recoger'
+                              : (estadoLabels[e] ?? e),
+                          style: TextStyle(
+                            fontWeight:
+                                actual ? FontWeight.w900 : FontWeight.w600,
+                            color: hecho ? Brand.texto : Brand.textoSuave,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }),
+            ],
+          ),
+        ),
+      if (p.pagoEstado != 'confirmado' && p.estado != 'cancelado') ...[
+        const SizedBox(height: 12),
+        FilledButton.icon(
+          onPressed: () => Navigator.of(context).pop('pay'),
+          icon: const Icon(Icons.qr_code_2_rounded),
+          label: Text(p.pagoEstado == 'en_revision'
+              ? 'Ver estado del pago'
+              : 'Pagar con QR'),
+        ),
+      ],
+    ];
+  }
+
+  String? get negocioDireccion {
+    try {
+      return AppScope.read(context).menu?.negocio.direccion;
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+// ============================================================
+// CÓMO PEDIR (modal informativo)
+// ============================================================
+class HowToDialog extends StatelessWidget {
+  const HowToDialog({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final pasos = [
+      (
+        Icons.local_pizza_rounded,
+        Brand.rojo,
+        'Arma tu pedido',
+        'Elige tus pizzas o tu slice y agrégalos al carrito.'
+      ),
+      (
+        Icons.shopping_bag_rounded,
+        Brand.naranja,
+        'Elige delivery o recojo',
+        'Completa tus datos. Si es delivery por motito, escribe tu dirección.'
+      ),
+      (
+        Icons.qr_code_2_rounded,
+        Brand.azul,
+        'Paga con QR',
+        'Te mostramos el QR. Escanéalo y sube la foto de tu comprobante.'
+      ),
+      (
+        Icons.verified_rounded,
+        Brand.verdeOscuro,
+        'Confirmamos y preparamos',
+        'El local revisa tu pago, lo confirma y sigue tu pedido hasta la entrega.'
+      ),
+    ];
+    return ModalShell(
+      title: 'Cómo pedir',
+      icon: Icons.help_center_rounded,
+      iconColor: Brand.azul,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ...List.generate(pasos.length, (i) {
+            final p = pasos[i];
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      BrandIcon(p.$1, color: p.$2, size: 24, padding: 10),
+                      Positioned(
+                        right: -4,
+                        top: -4,
+                        child: Container(
+                          width: 20,
+                          height: 20,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: p.$2,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Brand.crema, width: 2),
+                          ),
+                          child: Text('${i + 1}',
+                              style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w900)),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(p.$3,
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 15,
+                                color: Brand.texto)),
+                        const SizedBox(height: 2),
+                        Text(p.$4,
+                            style: const TextStyle(
+                                color: Brand.textoSuave, fontSize: 13.5)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Brand.amarillo.withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Brand.amarillo.withValues(alpha: 0.35)),
+            ),
+            child: const Row(
+              children: [
+                Icon(Icons.payments_rounded, color: Brand.amarillo, size: 20),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Solo aceptamos pago con QR. No se cobra con tarjeta.',
+                    style: TextStyle(
+                        color: Brand.texto, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            onPressed: () => Navigator.of(context).pop(),
+            icon: const Icon(Icons.local_pizza_rounded),
+            label: const Text('Ver el menú'),
+          ),
+        ],
+      ),
+    );
+  }
+}

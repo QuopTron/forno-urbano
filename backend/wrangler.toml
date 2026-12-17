@@ -1,0 +1,19 @@
+name = "forno-urbano-api"
+main = "build/worker/shim.mjs"
+compatibility_date = "2026-12-01"
+
+[build]
+command = "worker-build --release"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "fornourbano"
+database_id = "f219b2ed-3395-4d38-ba20-429b363a0c16"
+
+[[kv_namespaces]]
+binding = "KV"
+id = "870ce11ce9154f2a8b785d444b3b7a6d"
+
+[vars]
+JWT_SECRET = "forno-urbano-secreto-cambiar-2026"
+ADMIN_PASSWORD = "forno2026"

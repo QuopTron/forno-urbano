@@ -1,126 +1,70 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="es">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <base href="/">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="description" content="Forno Urbano - Pizzas artesanales. Pide delivery por motito o recojo en el local. Pago con QR.">
+  <meta name="theme-color" content="#C62828">
+
+  <!-- iOS meta tags & icons -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="Forno Urbano">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="favicon.png"/>
+
   <title>Forno Urbano · Pizzas Artesanales</title>
-  <meta name="description" content="Pizzas artesanales al horno, tamaño familiar de 40 cm, slice a Bs 10 y delivery. Av. Germán Mendoza esq. Destacamento 317.">
-  <meta name="theme-color" content="#140d0b">
-  <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="assets/logo.svg">
-  <link rel="manifest" href="manifest.webmanifest">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css">
+  <link rel="manifest" href="manifest.json">
+
+  <style>
+    html, body { background: #FFF6EC; margin: 0; }
+    #carga {
+      position: fixed; inset: 0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 14px;
+      background: #FFF6EC; color: #2B1D1A; z-index: 99999;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      transition: opacity .25s ease;
+    }
+    #carga.oculto { opacity: 0; pointer-events: none; }
+    #carga .logo {
+      width: 74px; height: 74px; border-radius: 22px; background: #C62828;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 10px 24px rgba(198,40,40,.28);
+    }
+    #carga .logo svg { width: 42px; height: 42px; }
+    #carga .titulo { font-weight: 900; font-size: 22px; letter-spacing: -.3px; }
+    #carga .sub { font-size: 13px; color: #7A625C; }
+    #carga .spinner {
+      width: 26px; height: 26px; border-radius: 50%;
+      border: 3px solid #EEDCCB; border-top-color: #C62828;
+      animation: giro .8s linear infinite;
+    }
+    @keyframes giro { to { transform: rotate(360deg); } }
+  </style>
 </head>
 <body>
-  <header class="topbar">
-    <a class="brand" href="#inicio" aria-label="Forno Urbano, inicio">
-      <img src="assets/logo.svg" alt="Logo de Forno Urbano" width="46" height="46">
-      <span class="brand-text"><strong>FORNO</strong> <em>URBANO</em></span>
-    </a>
-    <nav class="nav" aria-label="Navegación principal">
-      <a href="#menu">Menú</a>
-      <a href="#promo">Slice</a>
-      <a href="#visitanos">Visítanos</a>
-    </nav>
-    <a class="btn btn-wa btn-sm" id="wa-top" href="#" target="_blank" rel="noopener">Pedir por WhatsApp</a>
-  </header>
-
-  <main>
-    <section class="hero" id="inicio">
-      <div class="hero-glow" aria-hidden="true"></div>
-      <div class="hero-text">
-        <span class="eyebrow" id="hero-eyebrow">Pizzas Artesanales</span>
-        <h1>Masa artesanal,<br><span>fuego de verdad.</span></h1>
-        <p id="hero-desc">Pizzas tamaño familiar de 40 cm, al horno, para compartir. Delivery a tu puerta y slice a Bs 10.</p>
-        <div class="hero-cta">
-          <a class="btn btn-primary" href="#menu">Ver el menú</a>
-          <a class="btn btn-wa" id="wa-hero" href="#" target="_blank" rel="noopener">Pedir por WhatsApp</a>
-        </div>
-        <ul class="hero-facts">
-          <li><strong>40 cm</strong><span>Tamaño familiar</span></li>
-          <li><strong>Bs 10</strong><span>Slice de pizza</span></li>
-          <li><strong>Delivery</strong><span>Calientita a tu mesa</span></li>
-        </ul>
-      </div>
-      <div class="hero-art" aria-hidden="true">
-        <div class="plate">
-          <img id="hero-pizza" src="assets/pizzas/hero.jpg" alt="">
-        </div>
-        <span class="sticker sticker-1">40 cm</span>
-        <span class="sticker sticker-2">Al horno</span>
-      </div>
-    </section>
-
-    <section class="promo" id="promo">
-      <div class="promo-inner">
-        <div class="promo-badge" aria-hidden="true">Bs <b id="promo-precio">10</b></div>
-        <div class="promo-copy">
-          <span class="eyebrow dark">Promo de la casa</span>
-          <h2 id="promo-nombre">Slice de pizza</h2>
-          <p id="promo-desc">El sabor de siempre, en un solo slice. ¡Ven por tu slice!</p>
-        </div>
-        <a class="btn btn-dark" id="wa-promo" href="#" target="_blank" rel="noopener">Quiero mi slice</a>
-      </div>
-    </section>
-
-    <section class="menu" id="menu">
-      <div class="section-head">
-        <div>
-          <span class="eyebrow">Nuestro menú</span>
-          <h2>7 pizzas, <span>hechas con cariño</span></h2>
-        </div>
-        <p class="section-note">Todas son tamaño familiar de <strong>40 cm</strong>. Elige tu favorita y haz tu pedido por WhatsApp.</p>
-      </div>
-      <div id="menu-grid" class="menu-grid" aria-live="polite">
-        <p class="loading">Cargando el menú…</p>
-      </div>
-    </section>
-
-    <section class="info" id="visitanos">
-      <div class="info-card">
-        <span class="eyebrow">Visítanos</span>
-        <h2>Te esperamos <span>en el barrio</span></h2>
-        <ul class="info-list">
-          <li>
-            <span class="ico" aria-hidden="true">📍</span>
-            <div><strong>Dirección</strong><p id="info-dir">Av. Germán Mendoza esq. Destacamento 317</p></div>
-          </li>
-          <li>
-            <span class="ico" aria-hidden="true">🕕</span>
-            <div><strong>Horario</strong><p id="info-horario">Jueves a domingo desde las 18:30</p></div>
-          </li>
-          <li>
-            <span class="ico" aria-hidden="true">🛵</span>
-            <div><strong>Delivery</strong><p>¡Quédate en tu casa! Llegará calientita a tu mesa.</p></div>
-          </li>
-          <li>
-            <span class="ico" aria-hidden="true">💬</span>
-            <div><strong>WhatsApp</strong><p><a id="info-wa" href="#" target="_blank" rel="noopener">57884267</a></p></div>
-          </li>
-        </ul>
-        <div class="estado" id="estado" aria-live="polite"></div>
-      </div>
-      <div class="info-visual" aria-hidden="true">
-        <div class="quote">
-          <p>“La pizza perfecta para compartir.”</p>
-        </div>
-      </div>
-    </section>
-  </main>
-
-  <footer class="footer">
-    <img src="assets/logo.svg" alt="" width="56" height="56">
-    <p><strong>Forno Urbano</strong> · Pizzas Artesanales</p>
-    <p class="small">Hecho con fuego, masa y cariño.</p>
-  </footer>
-
-  <a class="wa-float" id="wa-float" href="#" target="_blank" rel="noopener" aria-label="Pedir por WhatsApp">
-    <svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true"><path fill="currentColor" d="M16 3C9 3 3.5 8.5 3.5 15.4c0 2.5.7 4.9 2 7L3 29l6.8-2.4c2 1.2 4.3 1.8 6.6 1.8h.1C23 28.4 28.5 22.9 28.5 16S23 3 16 3zm0 23.2c-2 0-4-.5-5.7-1.6l-.4-.2-4 1.4 1.4-4-.3-.4a10.8 10.8 0 0 1-1.7-6C5.3 9.6 10 5 16 5s10.7 4.7 10.7 11S22 26.2 16 26.2zm6-8c-.3-.2-2-1-2.3-1.1-.3-.1-.5-.2-.8.1-.2.3-.9 1-1 1.2-.2.2-.4.3-.7.1-.3-.2-1.4-.5-2.7-1.7-1-1-1.7-2.1-1.9-2.5-.2-.3 0-.5.1-.7l.5-.6c.2-.2.2-.4.3-.6.1-.2 0-.4 0-.6l-1-2.3c-.2-.6-.5-.5-.7-.5h-.6c-.2 0-.6.1-.9.4-.3.3-1.2 1.2-1.2 2.8s1.2 3.2 1.4 3.5c.2.2 2.4 3.7 5.8 5.2.8.4 1.5.6 2 .7.8.3 1.6.2 2.2.1.7-.1 2-.8 2.3-1.6.3-.8.3-1.5.2-1.6-.1-.2-.3-.3-.6-.4z"/></svg>
-  </a>
-
-  <script src="app.js" defer></script>
+  <div id="carga">
+    <div class="logo">
+      <svg viewBox="0 0 24 24" fill="#fff" aria-hidden="true">
+        <path d="M12 2C8.1 2 4.7 3.6 2.3 6.1c-.5.5-.4 1.3.2 1.7l8.1 13.8c.6 1 2.2 1 2.8 0l8.1-13.8c.6-.4.7-1.2.2-1.7C19.3 3.6 15.9 2 12 2zm0 11.5a1.7 1.7 0 1 1 0-3.4 1.7 1.7 0 0 1 0 3.4zm-4.2-4.6a1.3 1.3 0 1 1 0-2.6 1.3 1.3 0 0 1 0 2.6zm8.4 0a1.3 1.3 0 1 1 0-2.6 1.3 1.3 0 0 1 0 2.6z"/>
+      </svg>
+    </div>
+    <div class="titulo">Forno Urbano</div>
+    <div class="sub">Pizzas Artesanales</div>
+    <div class="spinner" aria-label="Cargando"></div>
+  </div>
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      var c = document.getElementById('carga');
+      if (!c) return;
+      c.classList.add('oculto');
+      setTimeout(function () { c.remove(); }, 300);
+    });
+  </script>
+  <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

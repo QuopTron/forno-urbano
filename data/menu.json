@@ -8,7 +8,12 @@
     "whatsapp_visible": "57884267",
     "direccion": "Av. Germán Mendoza esq. Destacamento 317",
     "horario": "Jueves a domingo desde las 18:30",
-    "dias": ["Jueves", "Viernes", "Sábado", "Domingo"],
+    "dias": [
+      "Jueves",
+      "Viernes",
+      "Sábado",
+      "Domingo"
+    ],
     "hora_apertura": "18:30",
     "delivery": true,
     "tamano": {
@@ -32,7 +37,10 @@
       "id": "coqueta",
       "nombre": "Coqueta de Jamón",
       "categoria": "pizzas",
-      "ingredientes": ["Jamón", "Queso"],
+      "ingredientes": [
+        "Jamón",
+        "Queso"
+      ],
       "precio": 70,
       "imagen": "assets/pizzas/coqueta.jpg",
       "destacado": false,
@@ -42,7 +50,10 @@
       "id": "hawaiana",
       "nombre": "Hawaiana",
       "categoria": "pizzas",
-      "ingredientes": ["Jamón", "Piña"],
+      "ingredientes": [
+        "Jamón",
+        "Piña"
+      ],
       "precio": 75,
       "imagen": "assets/pizzas/hawaiana.jpg",
       "destacado": false,
@@ -52,7 +63,11 @@
       "id": "margarita",
       "nombre": "Margarita",
       "categoria": "pizzas",
-      "ingredientes": ["Jamón", "Tomate cherry", "Albahaca"],
+      "ingredientes": [
+        "Jamón",
+        "Tomate cherry",
+        "Albahaca"
+      ],
       "precio": 75,
       "imagen": "assets/pizzas/margarita.jpg",
       "destacado": false,
@@ -62,7 +77,10 @@
       "id": "atrevida",
       "nombre": "Atrevida de Pepperoni",
       "categoria": "pizzas",
-      "ingredientes": ["Pepperoni", "Queso"],
+      "ingredientes": [
+        "Pepperoni",
+        "Queso"
+      ],
       "precio": 75,
       "imagen": "assets/pizzas/atrevida.jpg",
       "destacado": true,
@@ -73,7 +91,11 @@
       "id": "deliciosa",
       "nombre": "Deliciosa con Tocino",
       "categoria": "pizzas",
-      "ingredientes": ["Tocino", "Choclo", "Queso"],
+      "ingredientes": [
+        "Tocino",
+        "Choclo",
+        "Queso"
+      ],
       "precio": 75,
       "imagen": "assets/pizzas/deliciosa.jpg",
       "destacado": false,
@@ -84,7 +106,12 @@
       "id": "carnivora",
       "nombre": "Súper Carnívora",
       "categoria": "pizzas",
-      "ingredientes": ["Carne de res", "Tocino", "Jamón", "Queso"],
+      "ingredientes": [
+        "Carne de res",
+        "Tocino",
+        "Jamón",
+        "Queso"
+      ],
       "precio": 85,
       "imagen": "assets/pizzas/carnivora.jpg",
       "destacado": true,
@@ -105,6 +132,18 @@
       "precio": 85,
       "imagen": "assets/pizzas/criolla.jpg",
       "destacado": true,
+      "revisar": false
+    },
+    {
+      "id": "slice",
+      "nombre": "Slice de pizza",
+      "categoria": "slice",
+      "ingredientes": [
+        "Slice de pizza artesanal"
+      ],
+      "precio": 10,
+      "imagen": "assets/pizzas/atrevida.jpg",
+      "destacado": false,
       "revisar": false
     }
   ]

@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="description" content="Forno Urbano - Pizzas artesanales. Pide delivery por motito o recojo en el local. Pago con QR.">
+  <meta name="theme-color" content="#C62828">
+
+  <!-- iOS meta tags & icons -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="Forno Urbano">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="favicon.png"/>
+
+  <title>Forno Urbano · Pizzas Artesanales</title>
+  <link rel="manifest" href="manifest.json">
+
+  <style>
+    html, body { background: #FFF6EC; margin: 0; }
+    #carga {
+      position: fixed; inset: 0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 14px;
+      background: #FFF6EC; color: #2B1D1A; z-index: 99999;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      transition: opacity .25s ease;
+    }
+    #carga.oculto { opacity: 0; pointer-events: none; }
+    #carga .logo {
+      width: 74px; height: 74px; border-radius: 22px; background: #C62828;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 10px 24px rgba(198,40,40,.28);
+    }
+    #carga .logo svg { width: 42px; height: 42px; }
+    #carga .titulo { font-weight: 900; font-size: 22px; letter-spacing: -.3px; }
+    #carga .sub { font-size: 13px; color: #7A625C; }
+    #carga .spinner {
+      width: 26px; height: 26px; border-radius: 50%;
+      border: 3px solid #EEDCCB; border-top-color: #C62828;
+      animation: giro .8s linear infinite;
+    }
+    @keyframes giro { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+  <div id="carga">
+    <div class="logo">
+      <svg viewBox="0 0 24 24" fill="#fff" aria-hidden="true">
+        <path d="M12 2C8.1 2 4.7 3.6 2.3 6.1c-.5.5-.4 1.3.2 1.7l8.1 13.8c.6 1 2.2 1 2.8 0l8.1-13.8c.6-.4.7-1.2.2-1.7C19.3 3.6 15.9 2 12 2zm0 11.5a1.7 1.7 0 1 1 0-3.4 1.7 1.7 0 0 1 0 3.4zm-4.2-4.6a1.3 1.3 0 1 1 0-2.6 1.3 1.3 0 0 1 0 2.6zm8.4 0a1.3 1.3 0 1 1 0-2.6 1.3 1.3 0 0 1 0 2.6z"/>
+      </svg>
+    </div>
+    <div class="titulo">Forno Urbano</div>
+    <div class="sub">Pizzas Artesanales</div>
+    <div class="spinner" aria-label="Cargando"></div>
+  </div>
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      var c = document.getElementById('carga');
+      if (!c) return;
+      c.classList.add('oculto');
+      setTimeout(function () { c.remove(); }, 300);
+    });
+  </script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>
