@@ -1526,16 +1526,16 @@ class HowToDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final pasos = [
       (
+        Icons.account_circle_rounded,
+        Brand.morado,
+        'Inicia sesión o crea tu cuenta',
+        'Toca "Iniciar sesión" y crea tu cuenta si es tu primera vez. Así guardamos tus pedidos y puedes seguirlos cuando quieras.'
+      ),
+      (
         Icons.local_pizza_rounded,
         Brand.rojo,
         'Arma tu pedido',
         'Elige tus pizzas o tu slice y agrégalos al carrito.'
-      ),
-      (
-        Icons.account_circle_rounded,
-        Brand.morado,
-        'Inicia sesión o crea tu cuenta',
-        'Así guardamos tus pedidos y puedes seguirlos cuando quieras.'
       ),
       (
         Icons.shopping_bag_rounded,

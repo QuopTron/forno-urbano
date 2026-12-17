@@ -45,8 +45,9 @@ backend/                  Worker en Rust (worker-rs 0.9)
   src/auth.rs             JWT HS256 y hash de contraseñas
   migrations/0001_init.sql  Tablas D1 (pedidos, usuarios, ajustes)
   migrations/0002_crud_y_clientes.sql  Productos, teléfono/rol cliente y pedidos ligados a su dueño
-  wrangler.toml           Bindings: DB (D1), KV, JWT_SECRET, ADMIN_PASSWORD
+  wrangler.toml           Bindings: DB (D1) y KV (los secretos van aparte con `wrangler secret put`)
 web/                      Build web de Flutter (lo que se publica en Cloudflare Pages)
+.github/workflows/build.yml  Compila Android, web, Windows, Linux, macOS e iOS en GitHub Actions
 scripts/
   smoke-test.mjs          Prueba de humo contra la API desplegada (60 checks, limpia sus datos de prueba)
   make-icons.py           Genera iconos PWA, Android y Windows
@@ -81,10 +82,14 @@ flutter doctor --android-licenses   # una sola vez
 flutter build apk --release
 # resultado: app/build/app/outputs/flutter-apk/app-release.apk
 
-# iOS / macOS / Linux: mismo código, se compila en Mac o Linux (o con GitHub Actions)
+# iOS / macOS / Linux: se compilan solos en GitHub Actions (ver abajo)
 ```
 
-Binarios ya generados en `dist/` (no se suben al repo): `dist/forno-urbano-android.apk` y `dist/forno-urbano-windows.zip` (descomprimir y ejecutar `forno_urbano.exe`).
+## Compilar para todas las plataformas (GitHub Actions)
+
+Cada push a `main` (o cuando lo lanzas a mano en Actions → Compilar app) genera los binarios de **Android, web, Windows, Linux, macOS e iOS** en la pestaña **Actions → Compilar app**. Se descargan como artefactos (zip/apk). iOS sale sin firmar (`--no-codesign`): para instalarlo en un iPhone hay que abrirlo con Xcode en una Mac y firmar con una cuenta de Apple. En un repo público los minutos son gratis.
+
+Binarios ya generados en `dist/` (no se suben al repo): `dist/forno-urbano-android.apk` y `dist/forno-urbano-windows.zip` (descomprimir y ejecutar `forno_urbano.exe`). Los de Linux, macOS e iOS están en los artefactos de GitHub Actions.
 
 La URL de la API está en `app/lib/api.dart` (`kApiBase`). Se puede cambiar sin tocar código con `--dart-define=API_BASE=https://...`.
 
@@ -129,19 +134,19 @@ npx wrangler deploy
 # migraciones de D1 (ya aplicadas)
 npx wrangler d1 migrations apply fornourbano --remote
 
-# prueba de humo contra la API desplegada
-node --dns-result-order=ipv4first scripts/smoke-test.mjs
+# prueba de humo contra la API desplegada (pide la contraseña del dueño por variable)
+ADMIN_PASS=tu_clave node --dns-result-order=ipv4first scripts/smoke-test.mjs
 ```
 
 Bindings en `backend/wrangler.toml`:
 - `DB`: D1 `fornourbano`
 - `KV`: namespace `FORNO_KV` (QR y comprobantes)
-- `JWT_SECRET` y `ADMIN_PASSWORD` (variables en `wrangler.toml`; cámbialos con `npx wrangler secret put JWT_SECRET` / `ADMIN_PASSWORD` si quieres guardarlos cifrados)
+- Secretos cifrados (no están en el repo): `JWT_SECRET` y `ADMIN_PASSWORD`. Se cargan una vez con `npx wrangler secret put JWT_SECRET` y `npx wrangler secret put ADMIN_PASSWORD` (en `backend/`). Si cambias `JWT_SECRET`, todas las sesiones abiertas se cierran y hay que volver a iniciar sesión.
 
 ## Inicio de sesión
 
-- **Clientes**: botón "Iniciar sesión" en el hero (o el icono de persona arriba a la derecha). Ahí mismo se crea la cuenta. Sin sesión se puede ver el menú y armar el carrito, pero **no confirmar el pedido**.
-- **Local**: botón de candado arriba a la derecha o "Panel del local" en el pie. Usuario: `admin` · Contraseña: `forno2026` (cámbiala cuanto antes con `npx wrangler secret put ADMIN_PASSWORD` y vuelve a desplegar; el dueño se crea la primera vez que se llama a `/api/health` o al login).
+- **Clientes**: botón "Iniciar sesión" en el hero (o el icono de persona arriba a la derecha). Ahí mismo se crea la cuenta. Sin sesión solo se ve el menú: no aparecen "Agregar", el carrito, "Mi pedido" ni "Mis pedidos". El carrito se limpia al cerrar sesión.
+- **Local**: botón de candado arriba a la derecha o "Panel del local" en el pie. Usuario: `admin`. La contraseña no está escrita en el repo: se cambió al pasar `ADMIN_PASSWORD` a secreto. Para cambiarla de nuevo: inicia sesión como `admin` en la app → icono de persona → "Mi cuenta" → Nueva contraseña, o `npx wrangler secret put ADMIN_PASSWORD` para futuras instalaciones.
 - Primero sube el **QR de pago real** en la pestaña "QR y pago". Hoy no hay QR cargado: los clientes ven el aviso y pueden pedirlo por WhatsApp o pagar en el local.
 
 ## Plan gratis de Cloudflare (uso actual)
@@ -152,11 +157,10 @@ Bindings en `backend/wrangler.toml`:
 - **KV**: 100 000 lecturas/día y 1 000 escrituras/día. Solo se lee al mostrar el QR o un comprobante; `/api/config` ya no lee KV (usa la tabla `ajustes` de D1).
 - El panel se actualiza cada 12 s y el seguimiento cada 8 s mientras la ventana está abierta.
 
-## Pendientes
+## Pendientes (dependen del negocio)
 
-- Subir el QR de pago real desde el panel.
+- Subir el QR de pago real desde el panel (si no, el cliente no puede pagar).
 - Confirmar precios de Atrevida de Pepperoni y Deliciosa con Tocino (75 u 80 Bs; hoy figuran en 75).
 - Confirmar si Hawaiana y Margarita siguen en el menú.
 - Reemplazar las fotos generadas por fotos reales del negocio.
-- Cambiar la contraseña del dueño (`ADMIN_PASSWORD`).
-- Publicar el APK de Android / instalador de Windows (los binarios se generan con los comandos de arriba; no se suben al repo).
+- iOS: firmar `forno-urbano-ios.zip` con Xcode en una Mac para instalarlo en un iPhone.

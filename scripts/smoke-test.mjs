@@ -1,11 +1,15 @@
 // Prueba de humo de la API de Forno Urbano.
-// Uso: node scripts/smoke-test.mjs [url-api]
+// Uso: ADMIN_PASS=tu_clave node scripts/smoke-test.mjs [url-api]
 // Contra un Worker local (wrangler dev) o el desplegado.
 // Limpia sola los datos de prueba (pedido, usuarios, producto, QR y nota).
 
 const BASE = (process.argv[2] || process.env.API_URL || "https://forno-urbano-api.guttural-engineer.workers.dev").replace(/\/$/, "");
 const ADMIN_USER = process.env.ADMIN_USER || "admin";
-const ADMIN_PASS = process.env.ADMIN_PASS || "forno2026";
+const ADMIN_PASS = process.env.ADMIN_PASS || "";
+if (!ADMIN_PASS) {
+  console.error("Falta la contraseña del dueño. Corre: ADMIN_PASS=tu_clave node scripts/smoke-test.mjs");
+  process.exit(1);
+}
 const PNG =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
@@ -77,7 +81,10 @@ async function main() {
   const login = await api("/api/auth/login", { method: "POST", body: { usuario: ADMIN_USER, password: ADMIN_PASS } });
   check("login del dueño", login.status === 200 && !!login.data.token, login.status === 200 ? login.data.usuario?.rol : JSON.stringify(login.data));
   const token = login.data.token;
-  if (!token) process.exit(1);
+  if (!token) {
+    console.error("No se pudo entrar como dueño. Revisa ADMIN_PASS.");
+    process.exit(1);
+  }
 
   const loginMal = await api("/api/auth/login", { method: "POST", body: { usuario: ADMIN_USER, password: "incorrecta" } });
   check("login con clave incorrecta da 401", loginMal.status === 401);

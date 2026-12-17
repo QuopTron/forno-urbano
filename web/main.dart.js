@@ -99512,7 +99512,7 @@ return A.di(s,!1).ip("pay")},
 $S:0}
 A.wd.prototype={
 N(a){var s,r,q=null,p=t.l7
-p=A.M(A.rv(5,new A.acB(A.b([B.a1K,B.a1I,B.a1N,B.a1M,B.a1F],t.CF)),!0,p),p)
+p=A.M(A.rv(5,new A.acB(A.b([B.a1I,B.a1K,B.a1N,B.a1M,B.a1F],t.CF)),!0,p),p)
 s=B.Y.cw(0.1)
 r=A.aN(14)
 p.push(A.bF(q,B.a1W,B.n,q,q,new A.b5(s,q,A.cd(B.Y.cw(0.35),1),r,q,q,B.C),q,q,q,B.c4,q,q,q))
@@ -119750,7 +119750,7 @@ B.a1w=new A.ap(B.kA,B.kz)
 B.a1F=new A.jA([B.eh,B.an,"Confirmamos y preparamos","El local revisa tu pago, lo confirma y sigue tu pedido hasta la entrega."])
 B.a1G=new A.jA([B.eh,B.an,"Confirmamos tu pago","El local revisa tu comprobante y sigue tu pedido en tiempo real."])
 B.a1H=new A.jA([B.cx,B.R,"Paga con QR","Escanea el QR y sube la foto de tu comprobante."])
-B.a1I=new A.jA([B.ed,B.aV,"Inicia sesi\xf3n o crea tu cuenta","As\xed guardamos tus pedidos y puedes seguirlos cuando quieras."])
+B.a1I=new A.jA([B.ed,B.aV,"Inicia sesi\xf3n o crea tu cuenta",'Toca "Iniciar sesi\xf3n" y crea tu cuenta si es tu primera vez. As\xed guardamos tus pedidos y puedes seguirlos cuando quieras.'])
 B.a1J=new A.jA([B.ed,B.aV,"Inicia sesi\xf3n y elige entrega","Entra a tu cuenta y elige delivery por motito o recojo en el local."])
 B.a1K=new A.jA([B.cw,B.u,"Arma tu pedido","Elige tus pizzas o tu slice y agr\xe9galos al carrito."])
 B.a1L=new A.jA([B.cw,B.u,"Elige tu pizza","Pizzas familiares de 40 cm o un slice. Agr\xe9galos al carrito."])

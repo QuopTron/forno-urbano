@@ -14,6 +14,6 @@ database_id = "f219b2ed-3395-4d38-ba20-429b363a0c16"
 binding = "KV"
 id = "870ce11ce9154f2a8b785d444b3b7a6d"
 
-[vars]
-JWT_SECRET = "forno-urbano-secreto-cambiar-2026"
-ADMIN_PASSWORD = "forno2026"
+# Secretos (no van en el repo; se cargan con `npx wrangler secret put`):
+#   JWT_SECRET     -> firma de las sesiones
+#   ADMIN_PASSWORD -> contraseña inicial del dueño (solo si no existe ningún usuario)
