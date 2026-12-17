@@ -110,7 +110,7 @@ jobs:
       - run: flutter build macos --release
         working-directory: app
       - name: Empaquetar macOS
-        run: cd app/build/macos/Build/Products/Release && ditto -c -k --sequesterRsrc --keepParent forno_urbano.app ../../../../../forno-urbano-macos.zip
+        run: cd app/build/macos/Build/Products/Release && ditto -c -k --sequesterRsrc --keepParent "Forno Urbano.app" ../../../../../forno-urbano-macos.zip
       - uses: actions/upload-artifact@v4
         with:
           name: forno-urbano-macos
