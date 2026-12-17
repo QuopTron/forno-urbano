@@ -131,6 +131,7 @@ class Api {
       _getBytes('/api/qr?t=${DateTime.now().millisecondsSinceEpoch}');
 
   static Future<Pedido> createOrder({
+    required String token,
     required List<Map<String, dynamic>> items,
     required String nombre,
     required String telefono,
@@ -138,7 +139,7 @@ class Api {
     String? direccion,
     String? notas,
   }) async {
-    final data = await _send('POST', '/api/orders', body: {
+    final data = await _send('POST', '/api/orders', token: token, body: {
       'items': items,
       'nombre': nombre,
       'telefono': telefono,
@@ -151,16 +152,26 @@ class Api {
         (data['pedido'] as Map).cast<String, dynamic>());
   }
 
-  static Future<Pedido> getOrder(String codigo) async {
-    final data = await _get('/api/orders/${Uri.encodeComponent(codigo)}');
+  static Future<Pedido> getOrder(String codigo, String token) async {
+    final data = await _get('/api/orders/${Uri.encodeComponent(codigo)}',
+        token: token);
     return Pedido.fromJson(
         (data['pedido'] as Map).cast<String, dynamic>());
   }
 
-  static Future<Pedido> uploadProof(String codigo, String dataUrl) async {
+  static Future<List<Pedido>> myOrders(String token) async {
+    final data = await _get('/api/mis-pedidos', token: token);
+    return ((data['pedidos'] as List?) ?? const [])
+        .map((e) => Pedido.fromJson((e as Map).cast<String, dynamic>()))
+        .toList();
+  }
+
+  static Future<Pedido> uploadProof(
+      String codigo, String dataUrl, String token) async {
     final data = await _send(
       'POST',
       '/api/orders/${Uri.encodeComponent(codigo)}/comprobante',
+      token: token,
       body: {'imagen': dataUrl},
     );
     return Pedido.fromJson(
@@ -177,6 +188,41 @@ class Api {
       usuario:
           Usuario.fromJson((data['usuario'] as Map).cast<String, dynamic>()),
     );
+  }
+
+  static Future<({String token, Usuario usuario})> register({
+    required String nombre,
+    required String usuario,
+    required String password,
+    String? telefono,
+  }) async {
+    final data = await _send('POST', '/api/auth/register', body: {
+      'nombre': nombre,
+      'usuario': usuario,
+      'password': password,
+      if (telefono != null && telefono.trim().isNotEmpty)
+        'telefono': telefono.trim(),
+    });
+    return (
+      token: data['token'] as String? ?? '',
+      usuario:
+          Usuario.fromJson((data['usuario'] as Map).cast<String, dynamic>()),
+    );
+  }
+
+  static Future<Usuario> updateProfile(
+    String token, {
+    String? nombre,
+    String? telefono,
+    String? password,
+  }) async {
+    final data = await _send('PATCH', '/api/auth/me', token: token, body: {
+      if (nombre != null) 'nombre': nombre,
+      if (telefono != null) 'telefono': telefono,
+      if (password != null && password.isNotEmpty) 'password': password,
+    });
+    return Usuario.fromJson(
+        (data['usuario'] as Map).cast<String, dynamic>());
   }
 
   static Future<({Usuario usuario, List<Accion> acciones})> me(
@@ -200,14 +246,28 @@ class Api {
   }
 
   static Future<Pedido> patchOrder(String token, String codigo,
-      {String? estado, String? pagoEstado}) async {
+      {String? estado,
+      String? pagoEstado,
+      String? nombre,
+      String? telefono,
+      String? direccion,
+      String? notas}) async {
     final data = await _send('PATCH',
         '/api/admin/orders/${Uri.encodeComponent(codigo)}', token: token, body: {
       if (estado != null) 'estado': estado,
       if (pagoEstado != null) 'pago_estado': pagoEstado,
+      if (nombre != null) 'nombre': nombre,
+      if (telefono != null) 'telefono': telefono,
+      if (direccion != null) 'direccion': direccion,
+      if (notas != null) 'notas': notas,
     });
     return Pedido.fromJson(
         (data['pedido'] as Map).cast<String, dynamic>());
+  }
+
+  static Future<void> adminDeleteOrder(String token, String codigo) async {
+    await _send('DELETE',
+        '/api/admin/orders/${Uri.encodeComponent(codigo)}', token: token);
   }
 
   static Future<Uint8List> adminProof(String token, String codigo) =>
@@ -217,6 +277,63 @@ class Api {
   static Future<void> adminUploadQr(String token, String dataUrl) async {
     await _send('POST', '/api/admin/qr',
         token: token, body: {'imagen': dataUrl});
+  }
+
+  static Future<void> adminDeleteQr(String token) async {
+    await _send('DELETE', '/api/admin/qr', token: token);
+  }
+
+  // ---------- Admin: productos ----------
+  static Future<Producto> adminCreateProduct(
+    String token, {
+    required String nombre,
+    required String categoria,
+    required List<String> ingredientes,
+    required int precio,
+    required bool destacado,
+    String? imagen,
+  }) async {
+    final data =
+        await _send('POST', '/api/admin/products', token: token, body: {
+      'nombre': nombre,
+      'categoria': categoria,
+      'ingredientes': ingredientes,
+      'precio': precio,
+      'destacado': destacado,
+      if (imagen != null && imagen.trim().isNotEmpty) 'imagen': imagen.trim(),
+    });
+    return Producto.fromJson(
+        (data['producto'] as Map).cast<String, dynamic>());
+  }
+
+  static Future<Producto> adminUpdateProduct(
+    String token,
+    String id, {
+    String? nombre,
+    String? categoria,
+    List<String>? ingredientes,
+    int? precio,
+    bool? destacado,
+    String? imagen,
+  }) async {
+    final data = await _send(
+        'PATCH', '/api/admin/products/${Uri.encodeComponent(id)}',
+        token: token,
+        body: {
+          if (nombre != null) 'nombre': nombre,
+          if (categoria != null) 'categoria': categoria,
+          if (ingredientes != null) 'ingredientes': ingredientes,
+          if (precio != null) 'precio': precio,
+          if (destacado != null) 'destacado': destacado,
+          if (imagen != null && imagen.trim().isNotEmpty) 'imagen': imagen.trim(),
+        });
+    return Producto.fromJson(
+        (data['producto'] as Map).cast<String, dynamic>());
+  }
+
+  static Future<void> adminDeleteProduct(String token, String id) async {
+    await _send('DELETE', '/api/admin/products/${Uri.encodeComponent(id)}',
+        token: token);
   }
 
   static Future<String> adminSaveSettings(String token, String pagoNota) async {
@@ -244,12 +361,17 @@ class Api {
     required String usuario,
     required String password,
     required List<String> permisos,
+    String rol = 'empleado',
+    String? telefono,
   }) async {
     final data = await _send('POST', '/api/admin/users', token: token, body: {
       'nombre': nombre,
       'usuario': usuario,
       'password': password,
       'permisos': permisos,
+      'rol': rol,
+      if (telefono != null && telefono.trim().isNotEmpty)
+        'telefono': telefono.trim(),
     });
     return Usuario.fromJson(
         (data['usuario'] as Map).cast<String, dynamic>());
@@ -262,6 +384,7 @@ class Api {
     String? password,
     List<String>? permisos,
     bool? activo,
+    String? telefono,
   }) async {
     final data = await _send('PATCH', '/api/admin/users/$id',
         token: token,
@@ -270,6 +393,7 @@ class Api {
           if (password != null && password.isNotEmpty) 'password': password,
           if (permisos != null) 'permisos': permisos,
           if (activo != null) 'activo': activo,
+          if (telefono != null) 'telefono': telefono,
         });
     return Usuario.fromJson(
         (data['usuario'] as Map).cast<String, dynamic>());

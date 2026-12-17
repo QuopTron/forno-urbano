@@ -199,6 +199,8 @@ class Usuario {
   final String usuario;
   final String rol;
   final bool esDueno;
+  final bool esCliente;
+  final String? telefono;
   final bool activo;
   final List<String> permisos;
 
@@ -208,6 +210,8 @@ class Usuario {
     required this.usuario,
     required this.rol,
     required this.esDueno,
+    this.esCliente = false,
+    this.telefono,
     required this.activo,
     required this.permisos,
   });
@@ -218,6 +222,8 @@ class Usuario {
         usuario: j['usuario'] as String? ?? '',
         rol: j['rol'] as String? ?? 'empleado',
         esDueno: j['es_dueno'] == true,
+        esCliente: j['es_cliente'] == true || j['rol'] == 'cliente',
+        telefono: j['telefono'] as String?,
         activo: j['activo'] == true,
         permisos: ((j['permisos'] as List?) ?? const [])
             .map((e) => e.toString())

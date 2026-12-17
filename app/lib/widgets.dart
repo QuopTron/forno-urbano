@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'api.dart';
 import 'theme.dart';
 
 /// Ventana modal con encabezado, cuerpo desplazable y tamaño adaptable (celular/PC).
@@ -291,6 +292,24 @@ class ProductImage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (assetPath.isEmpty) return _fallback();
+    if (assetPath.startsWith('http://') || assetPath.startsWith('https://')) {
+      return Image.network(
+        assetPath,
+        width: width,
+        height: height,
+        fit: fit,
+        errorBuilder: (_, __, ___) => _fallback(),
+      );
+    }
+    if (assetPath.startsWith('/')) {
+      return Image.network(
+        '$kApiBase$assetPath',
+        width: width,
+        height: height,
+        fit: fit,
+        errorBuilder: (_, __, ___) => _fallback(),
+      );
+    }
     return Image.asset(
       assetPath,
       width: width,

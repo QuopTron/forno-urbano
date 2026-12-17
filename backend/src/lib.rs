@@ -11,11 +11,12 @@ use worker::*;
 
 const MENU_JSON: &str = include_str!("../../data/menu.json");
 
-const ACCIONES: [(&str, &str); 4] = [
+const ACCIONES: [(&str, &str); 5] = [
     ("pedidos.ver", "Ver pedidos y comprobantes"),
-    ("pedidos.gestionar", "Cambiar el estado de los pedidos"),
+    ("pedidos.gestionar", "Editar, cambiar estado y borrar pedidos"),
     ("pagos.confirmar", "Aceptar o rechazar comprobantes de pago"),
-    ("qr.gestionar", "Subir el QR y editar los datos de pago"),
+    ("productos.gestionar", "Crear, editar y borrar productos del menú"),
+    ("qr.gestionar", "Subir o quitar el QR y editar los datos de pago"),
 ];
 
 const ESTADOS_VALIDOS: [&str; 8] = [
@@ -41,6 +42,20 @@ struct UsuarioRow {
     permisos: String,
     activo: i64,
     creado_en: String,
+    telefono: Option<String>,
+}
+
+#[derive(Deserialize, Serialize, Clone)]
+struct ProductoRow {
+    id: String,
+    nombre: String,
+    categoria: String,
+    ingredientes: String,
+    precio: i64,
+    imagen: String,
+    destacado: i64,
+    revisar: i64,
+    orden: i64,
 }
 
 #[derive(Deserialize, Serialize, Clone)]
@@ -58,6 +73,8 @@ struct PedidoRow {
     pago_estado: String,
     creado_en: String,
     actualizado_en: String,
+    #[serde(default)]
+    usuario_id: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -92,6 +109,52 @@ struct LoginEntrada {
 struct PedidoPatch {
     estado: Option<String>,
     pago_estado: Option<String>,
+    nombre: Option<String>,
+    telefono: Option<String>,
+    direccion: Option<String>,
+    notas: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RegistroEntrada {
+    nombre: String,
+    usuario: String,
+    password: String,
+    #[serde(default)]
+    telefono: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct PerfilPatch {
+    nombre: Option<String>,
+    telefono: Option<String>,
+    password: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ProductoNuevo {
+    #[serde(default)]
+    id: Option<String>,
+    nombre: String,
+    #[serde(default)]
+    categoria: Option<String>,
+    #[serde(default)]
+    ingredientes: Vec<String>,
+    precio: i64,
+    #[serde(default)]
+    imagen: Option<String>,
+    #[serde(default)]
+    destacado: Option<bool>,
+}
+
+#[derive(Deserialize)]
+struct ProductoPatch {
+    nombre: Option<String>,
+    categoria: Option<String>,
+    ingredientes: Option<Vec<String>>,
+    precio: Option<i64>,
+    imagen: Option<String>,
+    destacado: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -111,6 +174,10 @@ struct UsuarioEntrada {
     password: String,
     #[serde(default)]
     permisos: Vec<String>,
+    #[serde(default)]
+    rol: Option<String>,
+    #[serde(default)]
+    telefono: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -119,6 +186,7 @@ struct UsuarioPatch {
     password: Option<String>,
     permisos: Option<Vec<String>>,
     activo: Option<bool>,
+    telefono: Option<String>,
 }
 
 // ---------- Helpers ----------
@@ -170,10 +238,64 @@ fn usuario_json(u: &UsuarioRow) -> Value {
         "usuario": u.usuario,
         "rol": u.rol,
         "es_dueno": u.rol == "dueno",
+        "es_cliente": u.rol == "cliente",
+        "telefono": u.telefono,
         "activo": u.activo != 0,
         "permisos": permisos_de(u),
         "creado_en": u.creado_en
     })
+}
+
+fn producto_json(p: &ProductoRow) -> Value {
+    let ingredientes: Vec<String> = serde_json::from_str(&p.ingredientes).unwrap_or_default();
+    json!({
+        "id": p.id,
+        "nombre": p.nombre,
+        "categoria": p.categoria,
+        "ingredientes": ingredientes,
+        "precio": p.precio,
+        "imagen": p.imagen,
+        "destacado": p.destacado != 0,
+        "revisar": p.revisar != 0
+    })
+}
+
+fn limpiar_ingredientes(lista: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for i in lista {
+        let t = i.trim();
+        if !t.is_empty() && t.chars().count() <= 60 && !out.iter().any(|x| x == t) {
+            out.push(t.to_string());
+        }
+        if out.len() >= 20 {
+            break;
+        }
+    }
+    out
+}
+
+fn slugify(s: &str) -> String {
+    let mut out = String::new();
+    let mut last_dash = true;
+    for c in s.to_lowercase().chars() {
+        if c.is_ascii_alphanumeric() {
+            out.push(c);
+            last_dash = false;
+        } else if !last_dash {
+            out.push('-');
+            last_dash = true;
+        }
+        if out.len() >= 40 {
+            break;
+        }
+    }
+    let out = out.trim_matches('-').to_string();
+    if out.is_empty() { "producto".to_string() } else { out }
+}
+
+fn normalizar_categoria(c: &str) -> String {
+    let c = c.trim().to_lowercase();
+    if c == "slice" { "slice".to_string() } else { "pizzas".to_string() }
 }
 
 fn acciones_json() -> Value {
@@ -255,28 +377,88 @@ fn image_response(bytes: Vec<u8>) -> Result<Response> {
     Ok(Response::from_body(ResponseBody::Body(bytes))?.with_headers(headers))
 }
 
+async fn seed_productos(db: &D1Database) -> Result<()> {
+    let n: Option<i64> = db
+        .prepare("SELECT COUNT(*) AS n FROM productos")
+        .first(Some("n"))
+        .await?;
+    if n.unwrap_or(0) > 0 {
+        return Ok(());
+    }
+    let menu = menu_value();
+    if let Some(arr) = menu["productos"].as_array() {
+        for (i, p) in arr.iter().enumerate() {
+            let Some(id) = p["id"].as_str() else { continue };
+            let nombre = p["nombre"].as_str().unwrap_or(id);
+            let categoria = p["categoria"].as_str().unwrap_or("pizzas");
+            let precio = p["precio"].as_i64().unwrap_or(0);
+            let imagen = p["imagen"].as_str().unwrap_or("");
+            let destacado = if p["destacado"].as_bool().unwrap_or(false) { 1 } else { 0 };
+            let revisar = if p["revisar"].as_bool().unwrap_or(false) { 1 } else { 0 };
+            let ingredientes: Vec<String> = p["ingredientes"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            db.prepare("INSERT OR IGNORE INTO productos (id, nombre, categoria, ingredientes, precio, imagen, destacado, revisar, orden) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+                .bind(&[
+                    JsValue::from_str(id),
+                    JsValue::from_str(nombre),
+                    JsValue::from_str(categoria),
+                    JsValue::from_str(&serde_json::to_string(&ingredientes)?),
+                    JsValue::from_f64(precio as f64),
+                    JsValue::from_str(imagen),
+                    JsValue::from_f64(destacado as f64),
+                    JsValue::from_f64(revisar as f64),
+                    JsValue::from_f64(i as f64),
+                ])?
+                .run()
+                .await?;
+        }
+    }
+    Ok(())
+}
+
 async fn ensure_owner(env: &Env) -> Result<()> {
     let db = env.d1("DB")?;
     let n: Option<i64> = db
         .prepare("SELECT COUNT(*) AS n FROM usuarios")
         .first(Some("n"))
         .await?;
-    if n.unwrap_or(0) > 0 {
-        return Ok(());
+    if n.unwrap_or(0) == 0 {
+        let pass = env_var(env, "ADMIN_PASSWORD", "forno2026");
+        let hash = hash_password("admin", &pass);
+        db.prepare(
+            "INSERT INTO usuarios (nombre, usuario, pass_hash, rol, permisos, activo) VALUES (?, ?, ?, 'dueno', '[]', 1)",
+        )
+        .bind(&[
+            JsValue::from_str("Dueño"),
+            JsValue::from_str("admin"),
+            JsValue::from_str(&hash),
+        ])?
+        .run()
+        .await?;
     }
-    let pass = env_var(env, "ADMIN_PASSWORD", "forno2026");
-    let hash = hash_password("admin", &pass);
-    db.prepare(
-        "INSERT INTO usuarios (nombre, usuario, pass_hash, rol, permisos, activo) VALUES (?, ?, ?, 'dueno', '[]', 1)",
-    )
-    .bind(&[
-        JsValue::from_str("Dueño"),
-        JsValue::from_str("admin"),
-        JsValue::from_str(&hash),
-    ])?
-    .run()
-    .await?;
+    seed_productos(&db).await?;
     Ok(())
+}
+
+async fn listar_productos(db: &D1Database) -> Result<Vec<ProductoRow>> {
+    let res = db
+        .prepare("SELECT id, nombre, categoria, ingredientes, precio, imagen, destacado, revisar, orden FROM productos ORDER BY orden ASC, rowid ASC")
+        .all()
+        .await?;
+    res.results()
+}
+
+async fn producto_por_id(db: &D1Database, id: &str) -> Result<Option<ProductoRow>> {
+    db.prepare("SELECT id, nombre, categoria, ingredientes, precio, imagen, destacado, revisar, orden FROM productos WHERE id = ?")
+        .bind(&[JsValue::from_str(id)])?
+        .first(None)
+        .await
 }
 
 async fn usuario_actual(
@@ -296,7 +478,7 @@ async fn usuario_actual(
     };
     let db = env.d1("DB")?;
     let row: Option<UsuarioRow> = db
-        .prepare("SELECT id, nombre, usuario, pass_hash, rol, permisos, activo, creado_en FROM usuarios WHERE id = ?")
+        .prepare("SELECT id, nombre, usuario, pass_hash, rol, permisos, activo, creado_en, telefono FROM usuarios WHERE id = ?")
         .bind(&[JsValue::from_f64(claims.sub as f64)])?
         .first(None)
         .await?;
@@ -308,17 +490,27 @@ async fn usuario_actual(
 }
 
 async fn pedido_por_codigo(db: &D1Database, codigo: &str) -> Result<Option<PedidoRow>> {
-    db.prepare("SELECT id, codigo, nombre, telefono, metodo, direccion, notas, items, total, estado, pago_estado, creado_en, actualizado_en FROM pedidos WHERE codigo = ?")
+    db.prepare("SELECT id, codigo, nombre, telefono, metodo, direccion, notas, items, total, estado, pago_estado, creado_en, actualizado_en, usuario_id FROM pedidos WHERE codigo = ?")
         .bind(&[JsValue::from_str(codigo)])?
         .first(None)
         .await
 }
 
 async fn usuario_por_id(db: &D1Database, id: i64) -> Result<Option<UsuarioRow>> {
-    db.prepare("SELECT id, nombre, usuario, pass_hash, rol, permisos, activo, creado_en FROM usuarios WHERE id = ?")
+    db.prepare("SELECT id, nombre, usuario, pass_hash, rol, permisos, activo, creado_en, telefono FROM usuarios WHERE id = ?")
         .bind(&[JsValue::from_f64(id as f64)])?
         .first(None)
         .await
+}
+
+fn es_staff(u: &UsuarioRow) -> bool {
+    u.rol != "cliente"
+}
+
+fn pedido_visible(user: &UsuarioRow, pedido: &PedidoRow) -> bool {
+    user.rol == "dueno"
+        || pedido.usuario_id == Some(user.id)
+        || (es_staff(user) && puede(user, "pedidos.ver"))
 }
 
 fn parse_id(ctx: &RouteContext<()>, name: &str) -> Option<i64> {
@@ -332,8 +524,51 @@ async fn health(_req: Request, ctx: RouteContext<()>) -> Result<Response> {
     json_ok(&json!({ "ok": true, "servicio": "forno-urbano-api" }))
 }
 
-async fn get_menu(_req: Request, _ctx: RouteContext<()>) -> Result<Response> {
-    json_ok(&menu_value())
+async fn get_menu(_req: Request, ctx: RouteContext<()>) -> Result<Response> {
+    let db = ctx.env.d1("DB")?;
+    let mut rows = listar_productos(&db).await?;
+    if rows.is_empty() {
+        seed_productos(&db).await?;
+        rows = listar_productos(&db).await?;
+    }
+    let productos: Vec<Value> = rows.iter().map(producto_json).collect();
+    let promociones: Vec<Value> = rows
+        .iter()
+        .filter(|p| p.categoria == "slice")
+        .map(|p| {
+            let ing: Vec<String> = serde_json::from_str(&p.ingredientes).unwrap_or_default();
+            json!({
+                "id": p.id,
+                "nombre": p.nombre,
+                "precio": p.precio,
+                "descripcion": if ing.is_empty() {
+                    "El sabor de siempre, en un solo slice.".to_string()
+                } else {
+                    format!("{}.", ing.join(" · "))
+                },
+                "llamado": "¡Ven por tu slice!"
+            })
+        })
+        .collect();
+    let base = menu_value();
+    json_ok(&json!({
+        "version": 2,
+        "actualizado": base["actualizado"],
+        "negocio": base["negocio"],
+        "promociones": promociones,
+        "productos": productos
+    }))
+}
+
+async fn get_product_image(_req: Request, ctx: RouteContext<()>) -> Result<Response> {
+    let Some(id) = ctx.param("id").cloned() else {
+        return Ok(error_response(400, "Producto inválido."));
+    };
+    let kv = ctx.kv("KV")?;
+    match kv.get(&format!("product_img:{id}")).bytes().await? {
+        Some(bytes) => image_response(bytes),
+        None => Ok(error_response(404, "Ese producto no tiene imagen.")),
+    }
 }
 
 async fn get_config(_req: Request, ctx: RouteContext<()>) -> Result<Response> {
@@ -364,12 +599,24 @@ async fn get_qr(_req: Request, ctx: RouteContext<()>) -> Result<Response> {
 }
 
 async fn crear_pedido(mut req: Request, ctx: RouteContext<()>) -> Result<Response> {
+    let user = match usuario_actual(&req, &ctx.env).await? {
+        Ok(u) => u,
+        Err(r) => return Ok(r),
+    };
     let body: PedidoEntrada = match req.json().await {
         Ok(b) => b,
         Err(_) => return Ok(error_response(400, "Datos del pedido inválidos.")),
     };
-    let nombre = body.nombre.trim().to_string();
-    let telefono = body.telefono.trim().to_string();
+    let nombre = if body.nombre.trim().is_empty() {
+        user.nombre.clone()
+    } else {
+        body.nombre.trim().to_string()
+    };
+    let telefono = if body.telefono.trim().is_empty() {
+        user.telefono.clone().unwrap_or_default()
+    } else {
+        body.telefono.trim().to_string()
+    };
     let metodo = body.metodo.trim().to_lowercase();
     let direccion = body
         .direccion
@@ -396,23 +643,10 @@ async fn crear_pedido(mut req: Request, ctx: RouteContext<()>) -> Result<Respons
         return Ok(error_response(400, "Tu pedido está vacío."));
     }
 
-    let menu = menu_value();
+    let db = ctx.env.d1("DB")?;
     let mut catalogo: HashMap<String, (String, i64, String)> = HashMap::new();
-    if let Some(arr) = menu["productos"].as_array() {
-        for p in arr {
-            if let (Some(id), Some(nom), Some(precio)) =
-                (p["id"].as_str(), p["nombre"].as_str(), p["precio"].as_i64())
-            {
-                catalogo.insert(
-                    id.to_string(),
-                    (
-                        nom.to_string(),
-                        precio,
-                        p["imagen"].as_str().unwrap_or("").to_string(),
-                    ),
-                );
-            }
-        }
+    for p in listar_productos(&db).await? {
+        catalogo.insert(p.id.clone(), (p.nombre.clone(), p.precio, p.imagen.clone()));
     }
 
     // Agrupa cantidades respetando el orden de llegada
@@ -444,7 +678,6 @@ async fn crear_pedido(mut req: Request, ctx: RouteContext<()>) -> Result<Respons
         }));
     }
 
-    let db = ctx.env.d1("DB")?;
     let kv = ctx.kv("KV")?;
     let codigo = random_code(8);
     let mut pago_estado = "pendiente";
@@ -463,7 +696,7 @@ async fn crear_pedido(mut req: Request, ctx: RouteContext<()>) -> Result<Respons
         }
     }
 
-    db.prepare("INSERT INTO pedidos (codigo, nombre, telefono, metodo, direccion, notas, items, total, estado, pago_estado) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    db.prepare("INSERT INTO pedidos (codigo, nombre, telefono, metodo, direccion, notas, items, total, estado, pago_estado, usuario_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
         .bind(&[
             JsValue::from_str(&codigo),
             JsValue::from_str(&nombre),
@@ -475,6 +708,7 @@ async fn crear_pedido(mut req: Request, ctx: RouteContext<()>) -> Result<Respons
             JsValue::from_f64(total as f64),
             JsValue::from_str(estado),
             JsValue::from_str(pago_estado),
+            JsValue::from_f64(user.id as f64),
         ])?
         .run()
         .await?;
@@ -485,18 +719,45 @@ async fn crear_pedido(mut req: Request, ctx: RouteContext<()>) -> Result<Respons
     json_status(201, &json!({ "pedido": pedido_json(&pedido, true) }))
 }
 
-async fn ver_pedido_publico(_req: Request, ctx: RouteContext<()>) -> Result<Response> {
+async fn ver_pedido_publico(req: Request, ctx: RouteContext<()>) -> Result<Response> {
+    let user = match usuario_actual(&req, &ctx.env).await? {
+        Ok(u) => u,
+        Err(r) => return Ok(r),
+    };
     let Some(codigo) = ctx.param("codigo").cloned() else {
         return Ok(error_response(400, "Código inválido."));
     };
     let db = ctx.env.d1("DB")?;
     match pedido_por_codigo(&db, &codigo).await? {
-        Some(p) => json_ok(&json!({ "pedido": pedido_json(&p, true) })),
+        Some(p) if pedido_visible(&user, &p) => {
+            json_ok(&json!({ "pedido": pedido_json(&p, true) }))
+        }
+        Some(_) => Ok(error_response(403, "Ese pedido no es tuyo.")),
         None => Ok(error_response(404, "No encontramos ese pedido.")),
     }
 }
 
+async fn mis_pedidos(req: Request, ctx: RouteContext<()>) -> Result<Response> {
+    let user = match usuario_actual(&req, &ctx.env).await? {
+        Ok(u) => u,
+        Err(r) => return Ok(r),
+    };
+    let db = ctx.env.d1("DB")?;
+    let res = db
+        .prepare("SELECT id, codigo, nombre, telefono, metodo, direccion, notas, items, total, estado, pago_estado, creado_en, actualizado_en, usuario_id FROM pedidos WHERE usuario_id = ? ORDER BY id DESC LIMIT 50")
+        .bind(&[JsValue::from_f64(user.id as f64)])?
+        .all()
+        .await?;
+    let rows: Vec<PedidoRow> = res.results()?;
+    let pedidos: Vec<Value> = rows.iter().map(|p| pedido_json(p, true)).collect();
+    json_ok(&json!({ "pedidos": pedidos }))
+}
+
 async fn subir_comprobante(mut req: Request, ctx: RouteContext<()>) -> Result<Response> {
+    let user = match usuario_actual(&req, &ctx.env).await? {
+        Ok(u) => u,
+        Err(r) => return Ok(r),
+    };
     let Some(codigo) = ctx.param("codigo").cloned() else {
         return Ok(error_response(400, "Código inválido."));
     };
@@ -508,6 +769,12 @@ async fn subir_comprobante(mut req: Request, ctx: RouteContext<()>) -> Result<Re
     let Some(pedido) = pedido_por_codigo(&db, &codigo).await? else {
         return Ok(error_response(404, "No encontramos ese pedido."));
     };
+    let permitido = user.rol == "dueno"
+        || pedido.usuario_id == Some(user.id)
+        || (es_staff(&user) && puede(&user, "pagos.confirmar"));
+    if !permitido {
+        return Ok(error_response(403, "Ese pedido no es tuyo."));
+    }
     if pedido.pago_estado == "confirmado" {
         return Ok(error_response(400, "Este pedido ya está confirmado."));
     }
@@ -553,7 +820,7 @@ async fn login(mut req: Request, ctx: RouteContext<()>) -> Result<Response> {
     }
     let db = ctx.env.d1("DB")?;
     let row: Option<UsuarioRow> = db
-        .prepare("SELECT id, nombre, usuario, pass_hash, rol, permisos, activo, creado_en FROM usuarios WHERE lower(usuario) = ?")
+        .prepare("SELECT id, nombre, usuario, pass_hash, rol, permisos, activo, creado_en, telefono FROM usuarios WHERE lower(usuario) = ?")
         .bind(&[JsValue::from_str(&usuario_in)])?
         .first(None)
         .await?;
@@ -579,12 +846,143 @@ async fn login(mut req: Request, ctx: RouteContext<()>) -> Result<Response> {
     json_ok(&json!({ "token": token, "usuario": usuario_json(&user) }))
 }
 
+fn validar_usuario_usuario(usuario: &str) -> std::result::Result<(), &'static str> {
+    if usuario.len() < 3 || usuario.len() > 24
+        || !usuario.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_')
+    {
+        return Err("El usuario debe tener de 3 a 24 letras o números, sin espacios.");
+    }
+    Ok(())
+}
+
+fn telefono_limpio(t: &str) -> String {
+    t.chars().filter(|c| c.is_ascii_digit() || *c == '+' || *c == ' ').collect::<String>().trim().to_string()
+}
+
+fn token_para(user: &UsuarioRow, env: &Env) -> String {
+    let secret = env_var(env, "JWT_SECRET", "forno-dev-secret");
+    let exp = auth::now_secs() + 7 * 24 * 3600;
+    sign_token(
+        &Claims {
+            sub: user.id,
+            usuario: user.usuario.clone(),
+            exp,
+        },
+        &secret,
+    )
+}
+
+async fn registro(mut req: Request, ctx: RouteContext<()>) -> Result<Response> {
+    ensure_owner(&ctx.env).await?;
+    let body: RegistroEntrada = match req.json().await {
+        Ok(b) => b,
+        Err(_) => return Ok(error_response(400, "Datos inválidos.")),
+    };
+    let nombre = body.nombre.trim().to_string();
+    let usuario = body.usuario.trim().to_lowercase();
+    let telefono = body.telefono.unwrap_or_default();
+    let telefono = telefono_limpio(&telefono);
+    if nombre.len() < 2 {
+        return Ok(error_response(400, "Escribe tu nombre."));
+    }
+    if let Err(msg) = validar_usuario_usuario(&usuario) {
+        return Ok(error_response(400, msg));
+    }
+    if body.password.len() < 4 {
+        return Ok(error_response(400, "La contraseña debe tener al menos 4 caracteres."));
+    }
+    if !telefono.is_empty() && telefono.chars().filter(|c| c.is_ascii_digit()).count() < 6 {
+        return Ok(error_response(400, "Escribe un teléfono válido."));
+    }
+    let db = ctx.env.d1("DB")?;
+    let existe: Option<i64> = db
+        .prepare("SELECT id FROM usuarios WHERE lower(usuario) = ?")
+        .bind(&[JsValue::from_str(&usuario)])?
+        .first(Some("id"))
+        .await?;
+    if existe.is_some() {
+        return Ok(error_response(409, "Ese usuario ya existe. Prueba otro o inicia sesión."));
+    }
+    let hash = hash_password(&usuario, &body.password);
+    db.prepare("INSERT INTO usuarios (nombre, usuario, pass_hash, rol, permisos, activo, telefono) VALUES (?, ?, ?, 'cliente', '[]', 1, ?)")
+        .bind(&[
+            JsValue::from_str(&nombre),
+            JsValue::from_str(&usuario),
+            JsValue::from_str(&hash),
+            js_opt(&if telefono.is_empty() { None } else { Some(telefono) }),
+        ])?
+        .run()
+        .await?;
+    let row: Option<UsuarioRow> = db
+        .prepare("SELECT id, nombre, usuario, pass_hash, rol, permisos, activo, creado_en, telefono FROM usuarios WHERE lower(usuario) = ?")
+        .bind(&[JsValue::from_str(&usuario)])?
+        .first(None)
+        .await?;
+    match row {
+        Some(u) => {
+            let token = token_para(&u, &ctx.env);
+            json_status(201, &json!({ "token": token, "usuario": usuario_json(&u) }))
+        }
+        None => Ok(error_response(500, "No se pudo crear la cuenta.")),
+    }
+}
+
 async fn yo(req: Request, ctx: RouteContext<()>) -> Result<Response> {
     let user = match usuario_actual(&req, &ctx.env).await? {
         Ok(u) => u,
         Err(r) => return Ok(r),
     };
     json_ok(&json!({ "usuario": usuario_json(&user), "acciones": acciones_json() }))
+}
+
+async fn actualizar_perfil(mut req: Request, ctx: RouteContext<()>) -> Result<Response> {
+    let user = match usuario_actual(&req, &ctx.env).await? {
+        Ok(u) => u,
+        Err(r) => return Ok(r),
+    };
+    let body: PerfilPatch = match req.json().await {
+        Ok(b) => b,
+        Err(_) => return Ok(error_response(400, "Datos inválidos.")),
+    };
+    let db = ctx.env.d1("DB")?;
+    let mut nombre = user.nombre.clone();
+    let mut telefono = user.telefono.clone();
+    let mut hash = user.pass_hash.clone();
+    if let Some(n) = &body.nombre {
+        let n = n.trim();
+        if n.len() < 2 {
+            return Ok(error_response(400, "Escribe tu nombre."));
+        }
+        nombre = n.to_string();
+    }
+    if let Some(t) = &body.telefono {
+        let t = telefono_limpio(t);
+        if !t.is_empty() && t.chars().filter(|c| c.is_ascii_digit()).count() < 6 {
+            return Ok(error_response(400, "Escribe un teléfono válido."));
+        }
+        telefono = if t.is_empty() { None } else { Some(t) };
+    }
+    if let Some(p) = &body.password {
+        if !p.is_empty() {
+            if p.len() < 4 {
+                return Ok(error_response(400, "La contraseña debe tener al menos 4 caracteres."));
+            }
+            hash = hash_password(&user.usuario, p);
+        }
+    }
+    db.prepare("UPDATE usuarios SET nombre = ?, telefono = ?, pass_hash = ? WHERE id = ?")
+        .bind(&[
+            JsValue::from_str(&nombre),
+            js_opt(&telefono),
+            JsValue::from_str(&hash),
+            JsValue::from_f64(user.id as f64),
+        ])?
+        .run()
+        .await?;
+    let Some(updated) = usuario_por_id(&db, user.id).await? else {
+        return Ok(error_response(404, "Usuario no encontrado."));
+    };
+    json_ok(&json!({ "usuario": usuario_json(&updated) }))
 }
 
 // ---------- Admin: pedidos ----------
@@ -599,7 +997,7 @@ async fn admin_pedidos(req: Request, ctx: RouteContext<()>) -> Result<Response> 
     }
     let db = ctx.env.d1("DB")?;
     let res = db
-        .prepare("SELECT id, codigo, nombre, telefono, metodo, direccion, notas, items, total, estado, pago_estado, creado_en, actualizado_en FROM pedidos ORDER BY id DESC LIMIT 200")
+        .prepare("SELECT id, codigo, nombre, telefono, metodo, direccion, notas, items, total, estado, pago_estado, creado_en, actualizado_en, usuario_id FROM pedidos ORDER BY id DESC LIMIT 200")
         .all()
         .await?;
     let rows: Vec<PedidoRow> = res.results()?;
@@ -627,6 +1025,40 @@ async fn admin_patch_pedido(mut req: Request, ctx: RouteContext<()>) -> Result<R
     let mut nuevo_estado = pedido.estado.clone();
     let mut nuevo_pago = pedido.pago_estado.clone();
     let mut cambio = false;
+    let mut nuevo_nombre = pedido.nombre.clone();
+    let mut nuevo_telefono = pedido.telefono.clone();
+    let mut nueva_direccion = pedido.direccion.clone();
+    let mut nuevas_notas = pedido.notas.clone();
+    let mut cambio_datos = false;
+
+    if body.nombre.is_some() || body.telefono.is_some() || body.direccion.is_some() || body.notas.is_some() {
+        if !puede(&user, "pedidos.gestionar") {
+            return Ok(error_response(403, "No tienes permiso para editar pedidos."));
+        }
+        if let Some(n) = &body.nombre {
+            let n = n.trim();
+            if n.len() < 2 {
+                return Ok(error_response(400, "Escribe el nombre del cliente."));
+            }
+            nuevo_nombre = n.to_string();
+        }
+        if let Some(t) = &body.telefono {
+            let t = telefono_limpio(t);
+            if t.chars().filter(|c| c.is_ascii_digit()).count() < 6 {
+                return Ok(error_response(400, "Escribe un teléfono válido."));
+            }
+            nuevo_telefono = t;
+        }
+        if let Some(d) = &body.direccion {
+            let d = d.trim();
+            nueva_direccion = if d.is_empty() { None } else { Some(d.to_string()) };
+        }
+        if let Some(n) = &body.notas {
+            let n = n.trim();
+            nuevas_notas = if n.is_empty() { None } else { Some(n.to_string()) };
+        }
+        cambio_datos = true;
+    }
 
     if let Some(pe) = &body.pago_estado {
         if !puede(&user, "pagos.confirmar") {
@@ -659,14 +1091,18 @@ async fn admin_patch_pedido(mut req: Request, ctx: RouteContext<()>) -> Result<R
         cambio = true;
     }
 
-    if !cambio {
+    if !cambio && !cambio_datos {
         return Ok(error_response(400, "No indicaste qué cambiar."));
     }
 
-    db.prepare("UPDATE pedidos SET estado = ?, pago_estado = ?, actualizado_en = datetime('now') WHERE codigo = ?")
+    db.prepare("UPDATE pedidos SET estado = ?, pago_estado = ?, nombre = ?, telefono = ?, direccion = ?, notas = ?, actualizado_en = datetime('now') WHERE codigo = ?")
         .bind(&[
             JsValue::from_str(&nuevo_estado),
             JsValue::from_str(&nuevo_pago),
+            JsValue::from_str(&nuevo_nombre),
+            JsValue::from_str(&nuevo_telefono),
+            js_opt(&nueva_direccion),
+            js_opt(&nuevas_notas),
             JsValue::from_str(&codigo),
         ])?
         .run()
@@ -676,6 +1112,33 @@ async fn admin_patch_pedido(mut req: Request, ctx: RouteContext<()>) -> Result<R
         return Ok(error_response(404, "Pedido no encontrado."));
     };
     json_ok(&json!({ "pedido": pedido_json(&actualizado, false) }))
+}
+
+async fn admin_borrar_pedido(req: Request, ctx: RouteContext<()>) -> Result<Response> {
+    let user = match usuario_actual(&req, &ctx.env).await? {
+        Ok(u) => u,
+        Err(r) => return Ok(r),
+    };
+    if !puede(&user, "pedidos.gestionar") {
+        return Ok(error_response(403, "No tienes permiso para borrar pedidos."));
+    }
+    let Some(codigo) = ctx.param("codigo").cloned() else {
+        return Ok(error_response(400, "Código inválido."));
+    };
+    let db = ctx.env.d1("DB")?;
+    let Some(pedido) = pedido_por_codigo(&db, &codigo).await? else {
+        return Ok(error_response(404, "Pedido no encontrado."));
+    };
+    db.prepare("DELETE FROM pedidos WHERE codigo = ?")
+        .bind(&[JsValue::from_str(&codigo)])?
+        .run()
+        .await?;
+    if pedido.pago_estado != "pendiente" {
+        if let Ok(kv) = ctx.kv("KV") {
+            let _ = kv.delete(&format!("proof:{codigo}")).await;
+        }
+    }
+    json_ok(&json!({ "ok": true }))
 }
 
 async fn admin_comprobante(req: Request, ctx: RouteContext<()>) -> Result<Response> {
@@ -723,6 +1186,23 @@ async fn admin_subir_qr(mut req: Request, ctx: RouteContext<()>) -> Result<Respo
     json_ok(&json!({ "ok": true, "qr_disponible": true }))
 }
 
+async fn admin_borrar_qr(req: Request, ctx: RouteContext<()>) -> Result<Response> {
+    let user = match usuario_actual(&req, &ctx.env).await? {
+        Ok(u) => u,
+        Err(r) => return Ok(r),
+    };
+    if !puede(&user, "qr.gestionar") {
+        return Ok(error_response(403, "No tienes permiso para editar el QR."));
+    }
+    let kv = ctx.kv("KV")?;
+    let _ = kv.delete("qr").await;
+    let db = ctx.env.d1("DB")?;
+    db.prepare("INSERT INTO ajustes (clave, valor) VALUES ('qr_disponible', '0') ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor")
+        .run()
+        .await?;
+    json_ok(&json!({ "ok": true, "qr_disponible": false }))
+}
+
 async fn admin_guardar_ajustes(mut req: Request, ctx: RouteContext<()>) -> Result<Response> {
     let user = match usuario_actual(&req, &ctx.env).await? {
         Ok(u) => u,
@@ -765,7 +1245,7 @@ async fn admin_listar_usuarios(req: Request, ctx: RouteContext<()>) -> Result<Re
     }
     let db = ctx.env.d1("DB")?;
     let res = db
-        .prepare("SELECT id, nombre, usuario, pass_hash, rol, permisos, activo, creado_en FROM usuarios ORDER BY id ASC")
+        .prepare("SELECT id, nombre, usuario, pass_hash, rol, permisos, activo, creado_en, telefono FROM usuarios ORDER BY id ASC")
         .all()
         .await?;
     let rows: Vec<UsuarioRow> = res.results()?;
@@ -788,14 +1268,25 @@ async fn admin_crear_usuario(mut req: Request, ctx: RouteContext<()>) -> Result<
     let nombre = body.nombre.trim().to_string();
     let usuario = body.usuario.trim().to_lowercase();
     let password = body.password;
+    let rol = match body.rol.as_deref().unwrap_or("empleado") {
+        "cliente" => "cliente",
+        _ => "empleado",
+    };
+    let telefono = telefono_limpio(&body.telefono.unwrap_or_default());
+    let telefono = if telefono.is_empty() { None } else { Some(telefono) };
     if nombre.len() < 2 {
         return Ok(error_response(400, "Escribe el nombre."));
     }
-    if usuario.len() < 3 || usuario.len() > 24 || !usuario.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_') {
-        return Ok(error_response(400, "El usuario debe tener de 3 a 24 letras o números, sin espacios."));
+    if let Err(msg) = validar_usuario_usuario(&usuario) {
+        return Ok(error_response(400, msg));
     }
     if password.len() < 4 {
         return Ok(error_response(400, "La contraseña debe tener al menos 4 caracteres."));
+    }
+    if let Some(t) = &telefono {
+        if t.chars().filter(|c| c.is_ascii_digit()).count() < 6 {
+            return Ok(error_response(400, "Escribe un teléfono válido."));
+        }
     }
     let db = ctx.env.d1("DB")?;
     let existe: Option<i64> = db
@@ -806,19 +1297,21 @@ async fn admin_crear_usuario(mut req: Request, ctx: RouteContext<()>) -> Result<
     if existe.is_some() {
         return Ok(error_response(409, "Ese usuario ya existe."));
     }
-    let permisos = limpiar_permisos(&body.permisos);
+    let permisos = if rol == "cliente" { Vec::new() } else { limpiar_permisos(&body.permisos) };
     let hash = hash_password(&usuario, &password);
-    db.prepare("INSERT INTO usuarios (nombre, usuario, pass_hash, rol, permisos, activo) VALUES (?, ?, ?, 'empleado', ?, 1)")
+    db.prepare("INSERT INTO usuarios (nombre, usuario, pass_hash, rol, permisos, activo, telefono) VALUES (?, ?, ?, ?, ?, 1, ?)")
         .bind(&[
             JsValue::from_str(&nombre),
             JsValue::from_str(&usuario),
             JsValue::from_str(&hash),
+            JsValue::from_str(rol),
             JsValue::from_str(&serde_json::to_string(&permisos)?),
+            js_opt(&telefono),
         ])?
         .run()
         .await?;
     let row: Option<UsuarioRow> = db
-        .prepare("SELECT id, nombre, usuario, pass_hash, rol, permisos, activo, creado_en FROM usuarios WHERE lower(usuario) = ?")
+        .prepare("SELECT id, nombre, usuario, pass_hash, rol, permisos, activo, creado_en, telefono FROM usuarios WHERE lower(usuario) = ?")
         .bind(&[JsValue::from_str(&usuario)])?
         .first(None)
         .await?;
@@ -854,6 +1347,7 @@ async fn admin_editar_usuario(mut req: Request, ctx: RouteContext<()>) -> Result
     let mut hash = actual.pass_hash.clone();
     let mut permisos = permisos_de(&actual);
     let mut activo = actual.activo;
+    let mut telefono = actual.telefono.clone();
 
     if let Some(n) = &body.nombre {
         let n = n.trim();
@@ -870,8 +1364,17 @@ async fn admin_editar_usuario(mut req: Request, ctx: RouteContext<()>) -> Result
             hash = hash_password(&actual.usuario, p);
         }
     }
+    if let Some(t) = &body.telefono {
+        let t = telefono_limpio(t);
+        if !t.is_empty() && t.chars().filter(|c| c.is_ascii_digit()).count() < 6 {
+            return Ok(error_response(400, "Escribe un teléfono válido."));
+        }
+        telefono = if t.is_empty() { None } else { Some(t) };
+    }
     if let Some(ps) = &body.permisos {
-        permisos = limpiar_permisos(ps);
+        if actual.rol != "cliente" {
+            permisos = limpiar_permisos(ps);
+        }
     }
     if let Some(a) = body.activo {
         if id == user.id {
@@ -880,12 +1383,13 @@ async fn admin_editar_usuario(mut req: Request, ctx: RouteContext<()>) -> Result
         activo = if a { 1 } else { 0 };
     }
 
-    db.prepare("UPDATE usuarios SET nombre = ?, pass_hash = ?, permisos = ?, activo = ? WHERE id = ?")
+    db.prepare("UPDATE usuarios SET nombre = ?, pass_hash = ?, permisos = ?, activo = ?, telefono = ? WHERE id = ?")
         .bind(&[
             JsValue::from_str(&nombre),
             JsValue::from_str(&hash),
             JsValue::from_str(&serde_json::to_string(&permisos)?),
             JsValue::from_f64(activo as f64),
+            js_opt(&telefono),
             JsValue::from_f64(id as f64),
         ])?
         .run()
@@ -922,6 +1426,219 @@ async fn admin_borrar_usuario(req: Request, ctx: RouteContext<()>) -> Result<Res
     json_ok(&json!({ "ok": true }))
 }
 
+// ---------- Admin: productos ----------
+
+async fn guardar_imagen_producto(
+    kv: &worker::KvStore,
+    id: &str,
+    imagen: &str,
+) -> std::result::Result<String, String> {
+    let t = imagen.trim();
+    if t.is_empty() {
+        return Ok(String::new());
+    }
+    if t.starts_with("data:image/") {
+        let bytes = decode_data_url(t)?;
+        kv.put_bytes(&format!("product_img:{id}"), &bytes)
+            .map_err(|_| "No se pudo guardar la imagen.".to_string())?
+            .execute()
+            .await
+            .map_err(|_| "No se pudo guardar la imagen.".to_string())?;
+        Ok(format!(
+            "/api/productos/{id}/imagen?v={}",
+            worker::Date::now().as_millis()
+        ))
+    } else if t.len() <= 300
+        && (t.starts_with("assets/") || t.starts_with("http://") || t.starts_with("https://"))
+    {
+        Ok(t.to_string())
+    } else {
+        Err("La imagen del producto no es válida.".to_string())
+    }
+}
+
+async fn admin_crear_producto(mut req: Request, ctx: RouteContext<()>) -> Result<Response> {
+    let user = match usuario_actual(&req, &ctx.env).await? {
+        Ok(u) => u,
+        Err(r) => return Ok(r),
+    };
+    if !puede(&user, "productos.gestionar") {
+        return Ok(error_response(403, "No tienes permiso para editar el menú."));
+    }
+    let body: ProductoNuevo = match req.json().await {
+        Ok(b) => b,
+        Err(_) => return Ok(error_response(400, "Datos del producto inválidos.")),
+    };
+    let nombre = body.nombre.trim().to_string();
+    if nombre.chars().count() < 2 {
+        return Ok(error_response(400, "Escribe el nombre del producto."));
+    }
+    if nombre.chars().count() > 60 {
+        return Ok(error_response(400, "El nombre es muy largo (máximo 60 caracteres)."));
+    }
+    if body.precio < 0 || body.precio > 100000 {
+        return Ok(error_response(400, "Escribe un precio válido."));
+    }
+    let categoria = normalizar_categoria(body.categoria.as_deref().unwrap_or("pizzas"));
+    let ingredientes = limpiar_ingredientes(&body.ingredientes);
+    let destacado = if body.destacado.unwrap_or(false) { 1 } else { 0 };
+    let db = ctx.env.d1("DB")?;
+    let mut id = slugify(&nombre);
+    if let Some(p) = &body.id {
+        let p = slugify(p);
+        if !p.is_empty() && p != "producto" && producto_por_id(&db, &p).await?.is_none() {
+            id = p;
+        }
+    }
+    if producto_por_id(&db, &id).await?.is_some() {
+        let base = id.clone();
+        let mut n = 2;
+        loop {
+            let cand = format!("{base}-{n}");
+            if producto_por_id(&db, &cand).await?.is_none() {
+                id = cand;
+                break;
+            }
+            n += 1;
+            if n > 999 {
+                return Ok(error_response(409, "Ya existe un producto con ese nombre."));
+            }
+        }
+    }
+    let kv = ctx.kv("KV")?;
+    let imagen = match guardar_imagen_producto(&kv, &id, body.imagen.as_deref().unwrap_or("")).await {
+        Ok(v) => v,
+        Err(m) => return Ok(error_response(400, &m)),
+    };
+    let orden: Option<i64> = db
+        .prepare("SELECT COALESCE(MAX(orden), -1) + 1 AS n FROM productos")
+        .first(Some("n"))
+        .await?;
+    db.prepare("INSERT INTO productos (id, nombre, categoria, ingredientes, precio, imagen, destacado, revisar, orden) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)")
+        .bind(&[
+            JsValue::from_str(&id),
+            JsValue::from_str(&nombre),
+            JsValue::from_str(&categoria),
+            JsValue::from_str(&serde_json::to_string(&ingredientes)?),
+            JsValue::from_f64(body.precio as f64),
+            JsValue::from_str(&imagen),
+            JsValue::from_f64(destacado as f64),
+            JsValue::from_f64(orden.unwrap_or(0) as f64),
+        ])?
+        .run()
+        .await?;
+    match producto_por_id(&db, &id).await? {
+        Some(p) => json_status(201, &json!({ "producto": producto_json(&p) })),
+        None => Ok(error_response(500, "No se pudo crear el producto.")),
+    }
+}
+
+async fn admin_editar_producto(mut req: Request, ctx: RouteContext<()>) -> Result<Response> {
+    let user = match usuario_actual(&req, &ctx.env).await? {
+        Ok(u) => u,
+        Err(r) => return Ok(r),
+    };
+    if !puede(&user, "productos.gestionar") {
+        return Ok(error_response(403, "No tienes permiso para editar el menú."));
+    }
+    let Some(id) = ctx.param("id").cloned() else {
+        return Ok(error_response(400, "Producto inválido."));
+    };
+    let body: ProductoPatch = match req.json().await {
+        Ok(b) => b,
+        Err(_) => return Ok(error_response(400, "Datos del producto inválidos.")),
+    };
+    let db = ctx.env.d1("DB")?;
+    let Some(actual) = producto_por_id(&db, &id).await? else {
+        return Ok(error_response(404, "Producto no encontrado."));
+    };
+    let mut nombre = actual.nombre.clone();
+    let mut categoria = actual.categoria.clone();
+    let mut ingredientes: Vec<String> = serde_json::from_str(&actual.ingredientes).unwrap_or_default();
+    let mut precio = actual.precio;
+    let mut imagen = actual.imagen.clone();
+    let mut destacado = actual.destacado;
+
+    if let Some(n) = &body.nombre {
+        let n = n.trim();
+        if n.chars().count() < 2 {
+            return Ok(error_response(400, "Escribe el nombre del producto."));
+        }
+        if n.chars().count() > 60 {
+            return Ok(error_response(400, "El nombre es muy largo (máximo 60 caracteres)."));
+        }
+        nombre = n.to_string();
+    }
+    if let Some(pr) = body.precio {
+        if pr < 0 || pr > 100000 {
+            return Ok(error_response(400, "Escribe un precio válido."));
+        }
+        precio = pr;
+    }
+    if let Some(c) = &body.categoria {
+        categoria = normalizar_categoria(c);
+    }
+    if let Some(ing) = &body.ingredientes {
+        ingredientes = limpiar_ingredientes(ing);
+    }
+    if let Some(d) = body.destacado {
+        destacado = if d { 1 } else { 0 };
+    }
+    if let Some(im) = &body.imagen {
+        if !im.trim().is_empty() {
+            let kv = ctx.kv("KV")?;
+            match guardar_imagen_producto(&kv, &id, im).await {
+                Ok(v) => imagen = v,
+                Err(m) => return Ok(error_response(400, &m)),
+            }
+        }
+    }
+
+    db.prepare("UPDATE productos SET nombre = ?, categoria = ?, ingredientes = ?, precio = ?, imagen = ?, destacado = ?, actualizado_en = datetime('now') WHERE id = ?")
+        .bind(&[
+            JsValue::from_str(&nombre),
+            JsValue::from_str(&categoria),
+            JsValue::from_str(&serde_json::to_string(&ingredientes)?),
+            JsValue::from_f64(precio as f64),
+            JsValue::from_str(&imagen),
+            JsValue::from_f64(destacado as f64),
+            JsValue::from_str(&id),
+        ])?
+        .run()
+        .await?;
+    match producto_por_id(&db, &id).await? {
+        Some(p) => json_ok(&json!({ "producto": producto_json(&p) })),
+        None => Ok(error_response(404, "Producto no encontrado.")),
+    }
+}
+
+async fn admin_borrar_producto(req: Request, ctx: RouteContext<()>) -> Result<Response> {
+    let user = match usuario_actual(&req, &ctx.env).await? {
+        Ok(u) => u,
+        Err(r) => return Ok(r),
+    };
+    if !puede(&user, "productos.gestionar") {
+        return Ok(error_response(403, "No tienes permiso para editar el menú."));
+    }
+    let Some(id) = ctx.param("id").cloned() else {
+        return Ok(error_response(400, "Producto inválido."));
+    };
+    let db = ctx.env.d1("DB")?;
+    let Some(actual) = producto_por_id(&db, &id).await? else {
+        return Ok(error_response(404, "Producto no encontrado."));
+    };
+    db.prepare("DELETE FROM productos WHERE id = ?")
+        .bind(&[JsValue::from_str(&id)])?
+        .run()
+        .await?;
+    if actual.imagen.starts_with("/api/productos/") {
+        if let Ok(kv) = ctx.kv("KV") {
+            let _ = kv.delete(&format!("product_img:{id}")).await;
+        }
+    }
+    json_ok(&json!({ "ok": true }))
+}
+
 // ---------- Router ----------
 
 fn router() -> Router<'static, ()> {
@@ -933,16 +1650,25 @@ fn router() -> Router<'static, ()> {
         .get_async("/api/menu", get_menu)
         .get_async("/api/config", get_config)
         .get_async("/api/qr", get_qr)
+        .get_async("/api/productos/:id/imagen", get_product_image)
         .post_async("/api/orders", crear_pedido)
+        .get_async("/api/mis-pedidos", mis_pedidos)
         .get_async("/api/orders/:codigo", ver_pedido_publico)
         .post_async("/api/orders/:codigo/comprobante", subir_comprobante)
         .post_async("/api/auth/login", login)
+        .post_async("/api/auth/register", registro)
         .get_async("/api/auth/me", yo)
+        .patch_async("/api/auth/me", actualizar_perfil)
         .get_async("/api/admin/orders", admin_pedidos)
         .patch_async("/api/admin/orders/:codigo", admin_patch_pedido)
+        .delete_async("/api/admin/orders/:codigo", admin_borrar_pedido)
         .get_async("/api/admin/orders/:codigo/comprobante", admin_comprobante)
         .post_async("/api/admin/qr", admin_subir_qr)
+        .delete_async("/api/admin/qr", admin_borrar_qr)
         .put_async("/api/admin/settings", admin_guardar_ajustes)
+        .post_async("/api/admin/products", admin_crear_producto)
+        .patch_async("/api/admin/products/:id", admin_editar_producto)
+        .delete_async("/api/admin/products/:id", admin_borrar_producto)
         .get_async("/api/admin/users", admin_listar_usuarios)
         .post_async("/api/admin/users", admin_crear_usuario)
         .patch_async("/api/admin/users/:id", admin_editar_usuario)

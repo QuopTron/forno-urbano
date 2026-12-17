@@ -19,6 +19,8 @@ class AppState extends ChangeNotifier {
 
   bool get isLogged => user != null;
   bool get isOwner => user?.esDueno == true;
+  bool get isCliente => user?.esCliente == true;
+  bool get isStaff => user != null && !isCliente;
   bool can(String accion) => isOwner || acciones.any((a) => a.id == accion);
 
   List<Producto> get pizzas =>
@@ -86,14 +88,11 @@ class AppState extends ChangeNotifier {
         }
       }
 
-      if (code != null && code.isNotEmpty) {
+      if (code != null && code.isNotEmpty && token != null) {
         try {
-          activeOrder = await Api.getOrder(code);
-          if (activeOrder!.estado == 'entregado' ||
-              activeOrder!.estado == 'cancelado') {
-            // Se conserva para consulta, pero ya no se muestra como activo.
-          }
+          activeOrder = await Api.getOrder(code, token!);
         } catch (_) {
+          activeOrder = null;
           await prefs.remove('forno_active_order');
         }
       }
@@ -173,9 +172,10 @@ class AppState extends ChangeNotifier {
 
   Future<void> refreshActiveOrder() async {
     final code = activeOrder?.codigo;
-    if (code == null) return;
+    final t = token;
+    if (code == null || t == null) return;
     try {
-      final p = await Api.getOrder(code);
+      final p = await Api.getOrder(code, t);
       activeOrder = p;
       notifyListeners();
     } catch (_) {}
@@ -192,12 +192,51 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> register({
+    required String nombre,
+    required String usuario,
+    required String password,
+    String? telefono,
+  }) async {
+    final res = await Api.register(
+      nombre: nombre,
+      usuario: usuario,
+      password: password,
+      telefono: telefono,
+    );
+    final me = await Api.me(res.token);
+    token = res.token;
+    user = me.usuario;
+    acciones = me.acciones;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('forno_admin_token', res.token);
+    notifyListeners();
+  }
+
+  Future<void> updateProfile({
+    String? nombre,
+    String? telefono,
+    String? password,
+  }) async {
+    final t = token;
+    if (t == null) return;
+    user = await Api.updateProfile(
+      t,
+      nombre: nombre,
+      telefono: telefono,
+      password: password,
+    );
+    notifyListeners();
+  }
+
   Future<void> logout() async {
     token = null;
     user = null;
     acciones = [];
+    activeOrder = null;
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('forno_admin_token');
+    await prefs.remove('forno_active_order');
     notifyListeners();
   }
 }

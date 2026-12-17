@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'admin_dialogs.dart';
 import 'app_state.dart';
+import 'auth_dialogs.dart';
 import 'models.dart';
 import 'order_dialogs.dart';
 import 'theme.dart';
@@ -57,6 +58,39 @@ class _HomePageState extends State<HomePage> {
     if (res == 'pay' && state.activeOrder != null) {
       await _abrirPago(state.activeOrder);
     }
+  }
+
+  Future<void> _abrirAuth() async {
+    final state = AppScope.read(context);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => const AuthDialog(),
+    );
+    if (ok == true && mounted) {
+      showToast(context, 'Sesión iniciada.');
+      await state.refreshActiveOrder();
+    }
+  }
+
+  Future<void> _abrirCuenta() async {
+    final state = AppScope.read(context);
+    if (!state.isLogged) {
+      await _abrirAuth();
+      return;
+    }
+    final res = await showDialog<String>(
+      context: context,
+      builder: (_) => const AccountDialog(),
+    );
+    if (!mounted) return;
+    if (res == 'orders') {
+      await _abrirSeguimiento();
+    } else if (res == 'admin') {
+      await _abrirAdmin();
+    } else if (res == 'logout') {
+      showToast(context, 'Sesión cerrada.');
+    }
+    await state.refreshActiveOrder();
   }
 
   Future<void> _abrirAdmin() async {
@@ -215,6 +249,7 @@ class _HomePageState extends State<HomePage> {
                               _TopBar(
                                 onTrack: _abrirSeguimiento,
                                 onCart: _abrirCarrito,
+                                onCuenta: _abrirCuenta,
                                 onAdmin: _abrirAdmin,
                               ),
                               const SizedBox(height: 18),
@@ -222,6 +257,7 @@ class _HomePageState extends State<HomePage> {
                                 onVerMenu: _irAlMenu,
                                 onComoPedir: _abrirComoPedir,
                                 onPedir: _abrirCarrito,
+                                onCuenta: _abrirCuenta,
                               ),
                               const SizedBox(height: 16),
                               _InfoStrip(negocio: negocio),
@@ -238,7 +274,11 @@ class _HomePageState extends State<HomePage> {
                               const SizedBox(height: 30),
                               _HowToSection(onVerMas: _abrirComoPedir),
                               const SizedBox(height: 30),
-                              _Footer(negocio: negocio, onAdmin: _abrirAdmin),
+                              _Footer(
+                                negocio: negocio,
+                                onAdmin: _abrirAdmin,
+                                onAccount: _abrirCuenta,
+                              ),
                               const SizedBox(height: 10),
                             ],
                           ),
@@ -257,10 +297,12 @@ class _HomePageState extends State<HomePage> {
 class _TopBar extends StatelessWidget {
   final VoidCallback onTrack;
   final VoidCallback onCart;
+  final VoidCallback onCuenta;
   final VoidCallback onAdmin;
   const _TopBar({
     required this.onTrack,
     required this.onCart,
+    required this.onCuenta,
     required this.onAdmin,
   });
 
@@ -311,10 +353,23 @@ class _TopBar extends StatelessWidget {
         const SizedBox(width: 6),
         _IconAction(
           icon: state.isLogged
+              ? Icons.account_circle_rounded
+              : Icons.login_rounded,
+          tooltip: state.isLogged
+              ? 'Mi cuenta (${state.user?.nombre ?? ''})'
+              : 'Iniciar sesión',
+          color: state.isLogged ? Brand.azul : Brand.rojo,
+          badge: state.isLogged ? true : null,
+          badgeColor: Brand.verdeOscuro,
+          onTap: onCuenta,
+        ),
+        const SizedBox(width: 6),
+        _IconAction(
+          icon: state.isLogged && state.isStaff
               ? Icons.admin_panel_settings_rounded
               : Icons.lock_rounded,
-          tooltip: state.isLogged ? 'Panel del local' : 'Acceso del local',
-          color: state.isLogged ? Brand.morado : Brand.textoSuave,
+          tooltip: state.isStaff ? 'Panel del local' : 'Acceso del local',
+          color: state.isStaff ? Brand.morado : Brand.textoSuave,
           onTap: onAdmin,
         ),
       ],
@@ -396,15 +451,18 @@ class _Hero extends StatelessWidget {
   final VoidCallback onVerMenu;
   final VoidCallback onComoPedir;
   final VoidCallback onPedir;
+  final VoidCallback onCuenta;
   const _Hero({
     required this.onVerMenu,
     required this.onComoPedir,
     required this.onPedir,
+    required this.onCuenta,
   });
 
   @override
   Widget build(BuildContext context) {
-    final negocio = AppScope.of(context).menu?.negocio;
+    final state = AppScope.of(context);
+    final negocio = state.menu?.negocio;
     final abierto = isOpenNow();
 
     return LayoutBuilder(
@@ -479,6 +537,18 @@ class _Hero extends StatelessWidget {
                   icon: const Icon(Icons.shopping_bag_rounded, size: 18),
                   label: const Text('Mi pedido'),
                 ),
+                if (!state.isLogged)
+                  FilledButton.tonalIcon(
+                    onPressed: onCuenta,
+                    icon: const Icon(Icons.login_rounded, size: 18),
+                    label: const Text('Iniciar sesión'),
+                  )
+                else
+                  OutlinedButton.icon(
+                    onPressed: onCuenta,
+                    icon: const Icon(Icons.account_circle_rounded, size: 18),
+                    label: const Text('Mi cuenta'),
+                  ),
               ],
             ),
             const SizedBox(height: 16),
@@ -486,6 +556,12 @@ class _Hero extends StatelessWidget {
               spacing: 8,
               runSpacing: 8,
               children: [
+                if (state.isLogged)
+                  StatusBadge(
+                    label: 'Hola, ${state.user?.nombre ?? ''}',
+                    color: Brand.morado,
+                    icon: Icons.person_rounded,
+                  ),
                 StatusBadge(
                   label: abierto ? 'Abierto ahora' : 'Cerrado ahora',
                   color: abierto ? Brand.verdeOscuro : Brand.rojo,
@@ -1071,10 +1147,10 @@ class _HowToSection extends StatelessWidget {
         'Pizzas familiares de 40 cm o un slice. Agrégalos al carrito.'
       ),
       (
-        Icons.delivery_dining_rounded,
-        Brand.naranja,
-        'Delivery o recojo',
-        'Completa tus datos. Delivery por motito o recoges en el local.'
+        Icons.account_circle_rounded,
+        Brand.morado,
+        'Inicia sesión y elige entrega',
+        'Entra a tu cuenta y elige delivery por motito o recojo en el local.'
       ),
       (
         Icons.qr_code_2_rounded,
@@ -1202,11 +1278,17 @@ class _HowToSection extends StatelessWidget {
 class _Footer extends StatelessWidget {
   final Negocio? negocio;
   final VoidCallback onAdmin;
-  const _Footer({required this.negocio, required this.onAdmin});
+  final VoidCallback onAccount;
+  const _Footer({
+    required this.negocio,
+    required this.onAdmin,
+    required this.onAccount,
+  });
 
   @override
   Widget build(BuildContext context) {
     final n = negocio;
+    final state = AppScope.of(context);
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -1269,18 +1351,39 @@ class _Footer extends StatelessWidget {
           const SizedBox(height: 14),
           const Divider(color: Colors.white12),
           const SizedBox(height: 8),
-          Row(
+          Wrap(
+            spacing: 10,
+            runSpacing: 2,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              const Expanded(
-                child: Text('Pizzas artesanales · Sucre, Bolivia',
-                    style: TextStyle(color: Colors.white54, fontSize: 12)),
-              ),
-              TextButton.icon(
-                style: TextButton.styleFrom(foregroundColor: Brand.amarillo),
-                onPressed: onAdmin,
-                icon: const Icon(Icons.lock_rounded, size: 15),
-                label: const Text('Panel del local',
-                    style: TextStyle(fontSize: 12.5)),
+              const Text('Pizzas artesanales · Sucre, Bolivia',
+                  style: TextStyle(color: Colors.white54, fontSize: 12)),
+              Wrap(
+                spacing: 2,
+                children: [
+                  TextButton.icon(
+                    style:
+                        TextButton.styleFrom(foregroundColor: Brand.azul),
+                    onPressed: onAccount,
+                    icon: Icon(
+                        state.isLogged
+                            ? Icons.account_circle_rounded
+                            : Icons.login_rounded,
+                        size: 15),
+                    label: Text(
+                        state.isLogged ? 'Mi cuenta' : 'Iniciar sesión',
+                        style: const TextStyle(fontSize: 12.5)),
+                  ),
+                  TextButton.icon(
+                    style:
+                        TextButton.styleFrom(foregroundColor: Brand.amarillo),
+                    onPressed: onAdmin,
+                    icon: const Icon(Icons.lock_rounded, size: 15),
+                    label: const Text('Panel del local',
+                        style: TextStyle(fontSize: 12.5)),
+                  ),
+                ],
               ),
             ],
           ),

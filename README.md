@@ -9,12 +9,16 @@ App **Flutter** (una sola app para web, Android, iOS, Windows, macOS y Linux) + 
 ## Qué hace
 
 - Menú con 7 pizzas familiares (40 cm) y slice a Bs 10, con fotos.
+- **Cuentas de cliente**: el cliente crea su cuenta o inicia sesión (botón "Iniciar sesión" arriba y en el hero). Para confirmar un pedido la sesión es obligatoria; la API rechaza pedidos sin sesión (401).
+- "Mis pedidos": el cliente ve la lista de sus pedidos y el seguimiento con estados: esperando pago, pago en revisión, confirmado, en preparación, en camino / listo para recojo, entregado, cancelado.
 - Pedido con dos formas: **delivery por motito** (pide dirección) o **recojo en el local**.
 - Pago **solo con QR**: el cliente escanea el QR y sube la foto de su comprobante.
 - El dueño (o un empleado con permiso `pagos.confirmar`) acepta o rechaza el comprobante.
-- Seguimiento del pedido por código, con estados: esperando pago, pago en revisión, confirmado, en preparación, en camino / listo para recojo, entregado, cancelado.
-- Panel del local: pedidos (con filtros y auto-actualización), QR y nota de pago, y usuarios.
-- El dueño crea usuarios y les da acciones: `pedidos.ver`, `pedidos.gestionar`, `pagos.confirmar`, `qr.gestionar`.
+- Panel del local con CRUD completo:
+  - **Pedidos**: listar, filtrar, editar datos del cliente, cambiar estado, confirmar/rechazar pago, ver comprobante y borrar.
+  - **Productos**: crear, editar (nombre, precio, tipo pizza/slice, ingredientes, destacado, foto) y borrar. El menú se guarda en D1 y se actualiza al instante.
+  - **QR y pago**: subir, cambiar o quitar el QR y editar la nota de pago.
+  - **Usuarios** (solo dueño): crear, editar, activar/desactivar y borrar empleados (con acciones `pedidos.ver`, `pedidos.gestionar`, `pagos.confirmar`, `productos.gestionar`, `qr.gestionar`) y clientes.
 - Sin emojis: todos los iconos son de Material con colores de la marca.
 
 ## Estructura
@@ -24,8 +28,9 @@ data/menu.json            Fuente de verdad del menú (el backend lo embebe al co
 app/                      App Flutter (código en app/lib)
   lib/main.dart           Inicio y tema
   lib/home_page.dart      Pantalla principal (hero, promo, menú, cómo pedir, pie)
-  lib/order_dialogs.dart  Modales: carrito/checkout, pago QR + comprobante, seguimiento, cómo pedir
-  lib/admin_dialogs.dart  Modales: login, panel (pedidos, QR, usuarios), comprobante, usuario
+  lib/order_dialogs.dart  Modales: carrito/checkout, pago QR + comprobante, mis pedidos, cómo pedir
+  lib/auth_dialogs.dart   Modales: iniciar sesión / crear cuenta y mi cuenta
+  lib/admin_dialogs.dart  Modales: login del local, panel (pedidos, productos, QR, usuarios), comprobante, editar pedido, usuario, producto
   lib/api.dart            Cliente HTTP del Worker
   lib/app_state.dart      Estado (carrito, sesión, pedido activo) con shared_preferences
   lib/models.dart         Modelos y etiquetas de estados
@@ -39,27 +44,20 @@ backend/                  Worker en Rust (worker-rs 0.9)
   src/lib.rs              Rutas de la API
   src/auth.rs             JWT HS256 y hash de contraseñas
   migrations/0001_init.sql  Tablas D1 (pedidos, usuarios, ajustes)
+  migrations/0002_crud_y_clientes.sql  Productos, teléfono/rol cliente y pedidos ligados a su dueño
   wrangler.toml           Bindings: DB (D1), KV, JWT_SECRET, ADMIN_PASSWORD
 web/                      Build web de Flutter (lo que se publica en Cloudflare Pages)
 scripts/
-  smoke-test.mjs          Prueba de humo contra la API desplegada (29 checks)
+  smoke-test.mjs          Prueba de humo contra la API desplegada (60 checks, limpia sus datos de prueba)
   make-icons.py           Genera iconos PWA, Android y Windows
   sync-data.mjs           Valida data/menu.json
 ```
 
 ## Cambiar precios o pizzas
 
-1. Edita `data/menu.json`.
-2. Valida con `node scripts/sync-data.mjs`.
-3. Reconstruye y despliega el Worker (el menú va embebido):
+Lo normal es hacerlo desde la app: **Panel del local → Productos** (crear, editar, borrar, cambiar foto). Los cambios se guardan en D1 y se ven al instante en web, móvil y PC.
 
-```bash
-cd backend
-worker-build --release
-npx wrangler deploy
-```
-
-4. La app (web, móvil y PC) toma el menú de la API; no hay que recompilar la app.
+`data/menu.json` solo se usa como menú inicial: el Worker lo embebe y lo copia a la tabla `productos` la primera vez que la tabla está vacía. Si quieres cambiar el menú inicial, edita `data/menu.json`, valida con `node scripts/sync-data.mjs`, reconstruye y despliega el Worker (`cd backend && worker-build --release && npx wrangler deploy`).
 
 ## Comandos de la app Flutter
 
@@ -97,21 +95,29 @@ Todas las rutas bajo `/api`. Respuestas JSON; imágenes (QR y comprobantes) se g
 | Método | Ruta | Uso |
 |---|---|---|
 | GET | `/api/health` | Estado del servicio |
-| GET | `/api/menu` | Menú y datos del negocio |
+| GET | `/api/menu` | Menú (desde D1) y datos del negocio |
 | GET | `/api/config` | `qr_disponible` y `pago_nota` (solo D1, no toca KV) |
 | GET | `/api/qr` | Imagen del QR de pago |
-| POST | `/api/orders` | Crear pedido |
-| GET | `/api/orders/:codigo` | Ver pedido (público) |
-| POST | `/api/orders/:codigo/comprobante` | Subir comprobante (data URL base64) |
-| POST | `/api/auth/login` | Login del dueño/empleado |
+| GET | `/api/productos/:id/imagen` | Imagen subida de un producto |
+| POST | `/api/auth/register` | Crear cuenta de cliente (devuelve token) |
+| POST | `/api/auth/login` | Login de cliente, empleado o dueño |
 | GET | `/api/auth/me` | Usuario y acciones |
-| GET | `/api/admin/orders` | Listar pedidos |
-| PATCH | `/api/admin/orders/:codigo` | Cambiar `estado` o `pago_estado` |
+| PATCH | `/api/auth/me` | Editar mi nombre, teléfono o contraseña |
+| POST | `/api/orders` | Crear pedido (**requiere sesión**) |
+| GET | `/api/mis-pedidos` | Mis pedidos (requiere sesión) |
+| GET | `/api/orders/:codigo` | Ver pedido (solo el dueño del pedido o personal con `pedidos.ver`) |
+| POST | `/api/orders/:codigo/comprobante` | Subir comprobante (data URL base64; solo el dueño del pedido o personal con `pagos.confirmar`) |
+| GET | `/api/admin/orders` | Listar pedidos (`pedidos.ver`) |
+| PATCH | `/api/admin/orders/:codigo` | Cambiar `estado`/`pago_estado` o editar nombre, teléfono, dirección y notas |
+| DELETE | `/api/admin/orders/:codigo` | Borrar pedido y su comprobante (`pedidos.gestionar`) |
 | GET | `/api/admin/orders/:codigo/comprobante` | Ver comprobante (requiere sesión) |
+| POST | `/api/admin/products` | Crear producto (`productos.gestionar`) |
+| PATCH/DELETE | `/api/admin/products/:id` | Editar / borrar producto (`productos.gestionar`) |
 | POST | `/api/admin/qr` | Subir/cambiar QR (`qr.gestionar`) |
+| DELETE | `/api/admin/qr` | Quitar el QR (`qr.gestionar`) |
 | PUT | `/api/admin/settings` | Guardar nota de pago (`qr.gestionar`) |
-| GET/POST | `/api/admin/users` | Listar/crear usuarios (solo dueño) |
-| PATCH/DELETE | `/api/admin/users/:id` | Editar (permisos, clave, activo) / borrar (solo dueño) |
+| GET/POST | `/api/admin/users` | Listar/crear usuarios y clientes (solo dueño) |
+| PATCH/DELETE | `/api/admin/users/:id` | Editar (permisos, clave, teléfono, activo) / borrar (solo dueño) |
 
 ### Backend en local o despliegue
 
@@ -120,8 +126,8 @@ cd backend
 worker-build --release
 npx wrangler deploy
 
-# migración inicial de D1 (ya aplicada)
-npx wrangler d1 execute fornourbano --remote --file=migrations/0001_init.sql
+# migraciones de D1 (ya aplicadas)
+npx wrangler d1 migrations apply fornourbano --remote
 
 # prueba de humo contra la API desplegada
 node --dns-result-order=ipv4first scripts/smoke-test.mjs
@@ -132,10 +138,10 @@ Bindings en `backend/wrangler.toml`:
 - `KV`: namespace `FORNO_KV` (QR y comprobantes)
 - `JWT_SECRET` y `ADMIN_PASSWORD` (variables en `wrangler.toml`; cámbialos con `npx wrangler secret put JWT_SECRET` / `ADMIN_PASSWORD` si quieres guardarlos cifrados)
 
-## Acceso del local
+## Inicio de sesión
 
-- Usuario: `admin` · Contraseña: `forno2026` (cámbiala cuanto antes con `npx wrangler secret put ADMIN_PASSWORD` y vuelve a desplegar; el dueño se crea la primera vez que se llama a `/api/health` o al login).
-- En la app: botón de candado arriba a la derecha o "Panel del local" en el pie.
+- **Clientes**: botón "Iniciar sesión" en el hero (o el icono de persona arriba a la derecha). Ahí mismo se crea la cuenta. Sin sesión se puede ver el menú y armar el carrito, pero **no confirmar el pedido**.
+- **Local**: botón de candado arriba a la derecha o "Panel del local" en el pie. Usuario: `admin` · Contraseña: `forno2026` (cámbiala cuanto antes con `npx wrangler secret put ADMIN_PASSWORD` y vuelve a desplegar; el dueño se crea la primera vez que se llama a `/api/health` o al login).
 - Primero sube el **QR de pago real** en la pestaña "QR y pago". Hoy no hay QR cargado: los clientes ven el aviso y pueden pedirlo por WhatsApp o pagar en el local.
 
 ## Plan gratis de Cloudflare (uso actual)

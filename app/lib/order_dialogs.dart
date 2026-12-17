@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'api.dart';
 import 'app_state.dart';
+import 'auth_dialogs.dart';
 import 'models.dart';
 import 'theme.dart';
 import 'utils.dart';
@@ -26,7 +27,21 @@ class _CartDialogState extends State<CartDialog> {
   final _formKey = GlobalKey<FormState>();
   String _metodo = 'delivery';
   bool _enviando = false;
+  bool _prefijado = false;
   String? _error;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_prefijado) {
+      _prefijado = true;
+      final u = AppScope.read(context).user;
+      if (u != null) {
+        _nombre.text = u.nombre;
+        _telefono.text = u.telefono ?? '';
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -37,7 +52,31 @@ class _CartDialogState extends State<CartDialog> {
     super.dispose();
   }
 
+  Future<void> _abrirAuth() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => const AuthDialog(),
+    );
+    if (ok == true && mounted) {
+      final u = AppScope.read(context).user;
+      setState(() {
+        _error = null;
+        if (u != null) {
+          if (_nombre.text.trim().isEmpty) _nombre.text = u.nombre;
+          if (_telefono.text.trim().isEmpty) {
+            _telefono.text = u.telefono ?? '';
+          }
+        }
+      });
+    }
+  }
+
   Future<void> _confirmar(AppState state) async {
+    final token = state.token;
+    if (token == null) {
+      setState(() => _error = 'Inicia sesión para confirmar tu pedido.');
+      return;
+    }
     if (!_formKey.currentState!.validate()) return;
     setState(() {
       _enviando = true;
@@ -45,6 +84,7 @@ class _CartDialogState extends State<CartDialog> {
     });
     try {
       final pedido = await Api.createOrder(
+        token: token,
         items: state.cartItemsPayload,
         nombre: _nombre.text,
         telefono: _telefono.text,
@@ -80,44 +120,87 @@ class _CartDialogState extends State<CartDialog> {
       maxWidth: 560,
       footer: items.isEmpty
           ? null
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (_error != null) ...[
-                  ErrorBox(message: _error!),
-                  const SizedBox(height: 10),
-                ],
-                Row(
+          : !state.isLogged
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(
-                      child: Text('Total',
-                          style: TextStyle(
-                              color: Brand.textoSuave,
-                              fontWeight: FontWeight.w600)),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text('Total',
+                              style: TextStyle(
+                                  color: Brand.textoSuave,
+                                  fontWeight: FontWeight.w600)),
+                        ),
+                        Text(formatBs(total),
+                            style: const TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w900,
+                                color: Brand.rojo)),
+                      ],
                     ),
-                    Text(formatBs(total),
-                        style: const TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.w900,
-                            color: Brand.rojo)),
+                    const SizedBox(height: 10),
+                    const Row(
+                      children: [
+                        Icon(Icons.lock_rounded, color: Brand.rojo, size: 18),
+                        SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'Inicia sesión o crea tu cuenta para confirmar el pedido.',
+                            style: TextStyle(
+                                color: Brand.texto,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    FilledButton.icon(
+                      onPressed: _abrirAuth,
+                      icon: const Icon(Icons.login_rounded),
+                      label: const Text('Iniciar sesión o crear cuenta'),
+                    ),
+                  ],
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (_error != null) ...[
+                      ErrorBox(message: _error!),
+                      const SizedBox(height: 10),
+                    ],
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text('Total',
+                              style: TextStyle(
+                                  color: Brand.textoSuave,
+                                  fontWeight: FontWeight.w600)),
+                        ),
+                        Text(formatBs(total),
+                            style: const TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w900,
+                                color: Brand.rojo)),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    FilledButton.icon(
+                      onPressed: _enviando ? null : () => _confirmar(state),
+                      icon: _enviando
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2, color: Colors.white))
+                          : const Icon(Icons.check_circle_rounded),
+                      label: Text(_enviando
+                          ? 'Creando pedido...'
+                          : 'Confirmar pedido · ${formatBs(total)}'),
+                    ),
                   ],
                 ),
-                const SizedBox(height: 10),
-                FilledButton.icon(
-                  onPressed: _enviando ? null : () => _confirmar(state),
-                  icon: _enviando
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                              strokeWidth: 2, color: Colors.white))
-                      : const Icon(Icons.check_circle_rounded),
-                  label: Text(_enviando
-                      ? 'Creando pedido...'
-                      : 'Confirmar pedido · ${formatBs(total)}'),
-                ),
-              ],
-            ),
       child: items.isEmpty
           ? Padding(
               padding: const EdgeInsets.symmetric(vertical: 26),
@@ -148,6 +231,31 @@ class _CartDialogState extends State<CartDialog> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (!state.isLogged) ...[
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Brand.azul.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                            color: Brand.azul.withValues(alpha: 0.3)),
+                      ),
+                      child: const Row(
+                        children: [
+                          Icon(Icons.info_rounded, color: Brand.azul, size: 18),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Para pedir necesitas una cuenta. Toca "Iniciar sesión o crear cuenta" abajo.',
+                              style: TextStyle(
+                                  color: Brand.texto, fontSize: 12.5),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
                   ...items.map((e) {
                     final p = state.productById(e.key);
                     if (p == null) return const SizedBox.shrink();
@@ -419,13 +527,15 @@ class _PayDialogState extends State<PayDialog> {
   }
 
   Future<void> _refrescar() async {
+    final token = AppScope.read(context).token;
+    if (token == null) return;
     try {
-      final p = await Api.getOrder(_pedido.codigo);
+      final p = await Api.getOrder(_pedido.codigo, token);
       if (!mounted) return;
       if (p.estado != _pedido.estado || p.pagoEstado != _pedido.pagoEstado) {
         setState(() => _pedido = p);
       }
-      AppScope.read(context).updateActiveOrder(p);
+      await AppScope.read(context).updateActiveOrder(p);
     } catch (_) {}
   }
 
@@ -478,12 +588,17 @@ class _PayDialogState extends State<PayDialog> {
   Future<void> _enviarComprobante() async {
     final dataUrl = _proofDataUrl;
     if (dataUrl == null) return;
+    final token = AppScope.read(context).token;
+    if (token == null) {
+      setState(() => _error = 'Inicia sesión para enviar tu comprobante.');
+      return;
+    }
     setState(() {
       _subiendo = true;
       _error = null;
     });
     try {
-      final p = await Api.uploadProof(_pedido.codigo, dataUrl);
+      final p = await Api.uploadProof(_pedido.codigo, dataUrl, token);
       if (!mounted) return;
       setState(() {
         _pedido = p;
@@ -883,8 +998,8 @@ class TrackDialog extends StatefulWidget {
 }
 
 class _TrackDialogState extends State<TrackDialog> {
-  late final TextEditingController _code;
   Pedido? _pedido;
+  List<Pedido>? _pedidos;
   bool _cargando = false;
   String? _error;
   SafeTimer? _timer;
@@ -895,36 +1010,80 @@ class _TrackDialogState extends State<TrackDialog> {
     final code = widget.codigoInicial ??
         AppScope.read(context).activeOrder?.codigo ??
         '';
-    _code = TextEditingController(text: code);
-    if (code.isNotEmpty) _buscar(code);
+    if (code.isNotEmpty) {
+      _buscar(code);
+    } else if (AppScope.read(context).isLogged) {
+      _cargarMisPedidos();
+    }
   }
 
   @override
   void dispose() {
     _timer?.cancel();
-    _code.dispose();
     super.dispose();
+  }
+
+  Future<void> _abrirAuth() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => const AuthDialog(),
+    );
+    if (ok == true && mounted) {
+      await _cargarMisPedidos();
+    }
+  }
+
+  Future<void> _cargarMisPedidos() async {
+    final token = AppScope.read(context).token;
+    if (token == null) return;
+    setState(() {
+      _cargando = true;
+      _error = null;
+    });
+    try {
+      final list = await Api.myOrders(token);
+      if (!mounted) return;
+      setState(() {
+        _pedidos = list;
+        _cargando = false;
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _cargando = false;
+        _error = e.message;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _cargando = false;
+          _error = 'No se pudieron cargar tus pedidos.';
+        });
+      }
+    }
   }
 
   Future<void> _buscar(String codigo) async {
     final code = codigo.trim().toUpperCase();
     if (code.length < 4) {
-      setState(() => _error = 'Escribe el código de tu pedido.');
+      setState(() => _error = 'Código de pedido inválido.');
       return;
     }
+    final token = AppScope.read(context).token;
+    if (token == null) return;
     setState(() {
       _cargando = true;
       _error = null;
     });
     _timer?.cancel();
     try {
-      final p = await Api.getOrder(code);
+      final p = await Api.getOrder(code, token);
       if (!mounted) return;
       setState(() {
         _pedido = p;
         _cargando = false;
       });
-      AppScope.read(context).updateActiveOrder(p);
+      await AppScope.read(context).updateActiveOrder(p);
       _timer = SafeTimer(const Duration(seconds: 8), () => _refrescar(code));
     } on ApiException catch (e) {
       if (mounted) {
@@ -944,13 +1103,34 @@ class _TrackDialogState extends State<TrackDialog> {
     }
   }
 
+  void _verPedidoLocal(Pedido p) {
+    _timer?.cancel();
+    setState(() {
+      _pedido = p;
+      _error = null;
+    });
+    AppScope.read(context).updateActiveOrder(p);
+    _timer = SafeTimer(const Duration(seconds: 8), () => _refrescar(p.codigo));
+  }
+
+  Future<void> _volverALista() async {
+    _timer?.cancel();
+    setState(() {
+      _pedido = null;
+      _error = null;
+    });
+    await _cargarMisPedidos();
+  }
+
   Future<void> _refrescar(String codigo) async {
+    final token = AppScope.read(context).token;
+    if (token == null) return;
     try {
-      final p = await Api.getOrder(codigo);
+      final p = await Api.getOrder(codigo, token);
       if (!mounted) return;
       if (p.estado != _pedido?.estado || p.pagoEstado != _pedido?.pagoEstado) {
         setState(() => _pedido = p);
-        AppScope.read(context).updateActiveOrder(p);
+        await AppScope.read(context).updateActiveOrder(p);
       }
     } catch (_) {}
   }
@@ -960,41 +1140,176 @@ class _TrackDialogState extends State<TrackDialog> {
     final state = AppScope.of(context);
     final negocio = state.menu?.negocio;
     return ModalShell(
-      title: 'Seguir mi pedido',
+      title: 'Mis pedidos',
       icon: Icons.receipt_long_rounded,
       iconColor: Brand.amarillo,
       maxWidth: 520,
+      child: !state.isLogged
+          ? _gateLogin()
+          : _pedido == null
+              ? _listaMisPedidos(negocio?.moneda ?? 'Bs')
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: _volverALista,
+                        icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                        label: const Text('Mis pedidos'),
+                      ),
+                    ),
+                    if (_error != null) ErrorBox(message: _error!),
+                    ..._contenido(_pedido!, negocio?.moneda ?? 'Bs'),
+                  ],
+                ),
+    );
+  }
+
+  Widget _gateLogin() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 18),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _code,
-                  textCapitalization: TextCapitalization.characters,
-                  onSubmitted: _buscar,
-                  decoration: const InputDecoration(
-                    labelText: 'Código del pedido',
-                    hintText: 'Ej: A1B2C3D4',
-                    prefixIcon:
-                        Icon(Icons.confirmation_number_rounded, color: Brand.rojo),
+          const BrandIcon(Icons.lock_rounded,
+              color: Brand.rojo, size: 32, padding: 12),
+          const SizedBox(height: 10),
+          const Text('Inicia sesión para ver tus pedidos',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 16,
+                  color: Brand.texto)),
+          const SizedBox(height: 6),
+          const Text('Entra con tu cuenta para seguir el estado de tus pedidos.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Brand.textoSuave)),
+          const SizedBox(height: 16),
+          FilledButton.icon(
+            onPressed: _abrirAuth,
+            icon: const Icon(Icons.login_rounded),
+            label: const Text('Iniciar sesión o crear cuenta'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _listaMisPedidos(String moneda) {
+    final state = AppScope.of(context);
+    if (_cargando && _pedidos == null) {
+      return const LoadingBox(label: 'Cargando tus pedidos...');
+    }
+    if (_error != null && _pedidos == null) {
+      return ErrorBox(message: _error!, onRetry: _cargarMisPedidos);
+    }
+    final list = _pedidos ?? const <Pedido>[];
+    if (list.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 22),
+        child: Column(
+          children: [
+            const BrandIcon(Icons.inbox_rounded,
+                color: Brand.textoSuave, size: 32, padding: 12),
+            const SizedBox(height: 10),
+            const Text('Todavía no tienes pedidos.',
+                style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 15,
+                    color: Brand.texto)),
+            const SizedBox(height: 4),
+            const Text('Cuando hagas uno, aparecerá aquí con su estado.',
+                style: TextStyle(color: Brand.textoSuave)),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: _cargando ? null : _cargarMisPedidos,
+              icon: const Icon(Icons.refresh_rounded, size: 18),
+              label: const Text('Actualizar'),
+            ),
+          ],
+        ),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                  '${state.user?.nombre ?? ''} · ${list.length} pedido${list.length == 1 ? '' : 's'}',
+                  style: const TextStyle(
+                      color: Brand.textoSuave, fontSize: 12.5)),
+            ),
+            IconButton(
+              tooltip: 'Actualizar',
+              onPressed: _cargando ? null : _cargarMisPedidos,
+              icon: const Icon(Icons.refresh_rounded, color: Brand.rojo),
+            ),
+          ],
+        ),
+        ...list.map((p) => Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(16),
+                onTap: () => _verPedidoLocal(p),
+                child: Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: Brand.borde),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          BrandIcon(
+                            p.metodo == 'delivery'
+                                ? Icons.delivery_dining_rounded
+                                : Icons.storefront_rounded,
+                            color: p.metodo == 'delivery'
+                                ? Brand.naranja
+                                : Brand.verdeOscuro,
+                            size: 18,
+                            padding: 7,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              '${p.codigo} · ${formatBs(p.total, moneda)}',
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  color: Brand.texto),
+                            ),
+                          ),
+                          const Icon(Icons.chevron_right_rounded,
+                              color: Brand.textoSuave),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          StatusBadge(
+                            label: estadoLabels[p.estado] ?? p.estado,
+                            color: estadoColor(p.estado),
+                            icon: estadoIcon(p.estado),
+                          ),
+                          Text(formatFechaHora(p.creadoEn),
+                              style: const TextStyle(
+                                  color: Brand.textoSuave, fontSize: 12)),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
-              FilledButton(
-                onPressed: _cargando ? null : () => _buscar(_code.text),
-                child: const Text('Buscar'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          if (_cargando) const LoadingBox(label: 'Buscando pedido...'),
-          if (_error != null) ErrorBox(message: _error!),
-          if (_pedido != null) ..._contenido(_pedido!, negocio?.moneda ?? 'Bs'),
-        ],
-      ),
+            )),
+      ],
     );
   }
 
@@ -1215,6 +1530,12 @@ class HowToDialog extends StatelessWidget {
         Brand.rojo,
         'Arma tu pedido',
         'Elige tus pizzas o tu slice y agrégalos al carrito.'
+      ),
+      (
+        Icons.account_circle_rounded,
+        Brand.morado,
+        'Inicia sesión o crea tu cuenta',
+        'Así guardamos tus pedidos y puedes seguirlos cuando quieras.'
       ),
       (
         Icons.shopping_bag_rounded,

@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'api.dart';
 import 'app_state.dart';
 import 'models.dart';
@@ -144,6 +146,13 @@ class _AdminDialogState extends State<AdminDialog> {
         label: 'Pedidos',
         icon: Icons.receipt_long_rounded,
         color: Brand.rojo
+      ));
+    }
+    if (state.can('productos.gestionar')) {
+      tabs.add((
+        label: 'Productos',
+        icon: Icons.restaurant_menu_rounded,
+        color: Brand.naranja
       ));
     }
     if (state.can('qr.gestionar')) {
@@ -298,6 +307,7 @@ class _AdminDialogState extends State<AdminDialog> {
               height: (screen.height * 0.92) - 150,
               child: switch (tabs[tab].label) {
                 'Pedidos' => _OrdersTab(key: const ValueKey('orders')),
+                'Productos' => _ProductsTab(key: const ValueKey('products')),
                 'QR y pago' => _QrTab(key: const ValueKey('qr')),
                 _ => _UsersTab(key: const ValueKey('users')),
               },
@@ -479,6 +489,49 @@ class _OrdersTabState extends State<_OrdersTab> {
     }
   }
 
+  Future<void> _editarPedido(Pedido p) async {
+    final state = AppScope.read(context);
+    final token = state.token;
+    if (token == null) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => OrderEditDialog(token: token, pedido: p),
+    );
+    if (ok == true && mounted) {
+      await _cargar();
+      if (mounted) showToast(context, 'Pedido actualizado.');
+    }
+  }
+
+  Future<void> _borrarPedido(Pedido p) async {
+    final state = AppScope.read(context);
+    final token = state.token;
+    if (token == null) return;
+    final ok = await confirmDialog(
+      context,
+      title: '¿Borrar el pedido ${p.codigo}?',
+      message:
+          'Se eliminará el pedido y su comprobante. Esta acción no se puede deshacer.',
+      confirmLabel: 'Borrar pedido',
+      danger: true,
+      icon: Icons.delete_forever_rounded,
+    );
+    if (!ok) return;
+    try {
+      await Api.adminDeleteOrder(token, p.codigo);
+      if (!mounted) return;
+      setState(() {
+        _orders = _orders?.where((o) => o.codigo != p.codigo).toList();
+      });
+      if (state.activeOrder?.codigo == p.codigo) {
+        await state.setActiveOrder(null);
+      }
+      if (mounted) showToast(context, 'Pedido borrado.');
+    } on ApiException catch (e) {
+      if (mounted) showToast(context, e.message, error: true);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
@@ -619,6 +672,8 @@ class _OrdersTabState extends State<_OrdersTab> {
                               onVerComprobante: _verComprobante,
                               onConfirmarPago: _confirmarPago,
                               onCambiarEstado: _cambiarEstado,
+                              onEditar: _editarPedido,
+                              onBorrar: _borrarPedido,
                             ),
                           ),
                         ),
@@ -636,6 +691,8 @@ class _OrderCard extends StatelessWidget {
   final Future<void> Function(Pedido) onVerComprobante;
   final Future<void> Function(Pedido, bool) onConfirmarPago;
   final Future<void> Function(Pedido, String?) onCambiarEstado;
+  final Future<void> Function(Pedido) onEditar;
+  final Future<void> Function(Pedido) onBorrar;
 
   const _OrderCard({
     required this.pedido,
@@ -645,6 +702,8 @@ class _OrderCard extends StatelessWidget {
     required this.onVerComprobante,
     required this.onConfirmarPago,
     required this.onCambiarEstado,
+    required this.onEditar,
+    required this.onBorrar,
   });
 
   @override
@@ -846,6 +905,34 @@ class _OrderCard extends StatelessWidget {
                   onPressed: () => onConfirmarPago(p, false),
                   icon: const Icon(Icons.close_rounded, size: 18),
                   label: const Text('Rechazar'),
+                ),
+              ],
+              if (puedeGestionar) ...[
+                OutlinedButton.icon(
+                  onPressed: () => onEditar(p),
+                  icon: const Icon(Icons.edit_rounded, size: 18),
+                  label: const Text('Editar'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Brand.azul,
+                    side: const BorderSide(color: Brand.azul),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 8),
+                    textStyle: const TextStyle(
+                        fontWeight: FontWeight.w700, fontSize: 13),
+                  ),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => onBorrar(p),
+                  icon: const Icon(Icons.delete_rounded, size: 18),
+                  label: const Text('Borrar'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Brand.rojo,
+                    side: const BorderSide(color: Brand.rojo),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 8),
+                    textStyle: const TextStyle(
+                        fontWeight: FontWeight.w700, fontSize: 13),
+                  ),
                 ),
               ],
               if (puedeGestionar)
@@ -1054,6 +1141,145 @@ class _ProofDialogState extends State<ProofDialog> {
 }
 
 // ------------------------------------------------------------
+// Diálogo: editar datos del pedido
+// ------------------------------------------------------------
+class OrderEditDialog extends StatefulWidget {
+  final String token;
+  final Pedido pedido;
+  const OrderEditDialog({super.key, required this.token, required this.pedido});
+
+  @override
+  State<OrderEditDialog> createState() => _OrderEditDialogState();
+}
+
+class _OrderEditDialogState extends State<OrderEditDialog> {
+  late final TextEditingController _nombre;
+  late final TextEditingController _telefono;
+  late final TextEditingController _direccion;
+  late final TextEditingController _notas;
+  bool _guardando = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _nombre = TextEditingController(text: widget.pedido.nombre);
+    _telefono = TextEditingController(text: widget.pedido.telefono);
+    _direccion = TextEditingController(text: widget.pedido.direccion ?? '');
+    _notas = TextEditingController(text: widget.pedido.notas ?? '');
+  }
+
+  @override
+  void dispose() {
+    _nombre.dispose();
+    _telefono.dispose();
+    _direccion.dispose();
+    _notas.dispose();
+    super.dispose();
+  }
+
+  Future<void> _guardar() async {
+    if (_nombre.text.trim().length < 2) {
+      setState(() => _error = 'Escribe el nombre del cliente.');
+      return;
+    }
+    final digitos = _telefono.text.replaceAll(RegExp(r'\D'), '');
+    if (digitos.length < 6) {
+      setState(() => _error = 'Escribe un teléfono válido.');
+      return;
+    }
+    setState(() {
+      _guardando = true;
+      _error = null;
+    });
+    try {
+      await Api.patchOrder(
+        widget.token,
+        widget.pedido.codigo,
+        nombre: _nombre.text.trim(),
+        telefono: _telefono.text.trim(),
+        direccion: _direccion.text.trim(),
+        notas: _notas.text.trim(),
+      );
+      if (mounted) Navigator.of(context).pop(true);
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'No se pudo guardar el pedido.');
+    } finally {
+      if (mounted) setState(() => _guardando = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ModalShell(
+      title: 'Editar pedido ${widget.pedido.codigo}',
+      icon: Icons.edit_note_rounded,
+      iconColor: Brand.azul,
+      maxWidth: 480,
+      footer: FilledButton.icon(
+        onPressed: _guardando ? null : _guardar,
+        icon: _guardando
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(
+                    strokeWidth: 2, color: Colors.white))
+            : const Icon(Icons.save_rounded),
+        label: Text(_guardando ? 'Guardando...' : 'Guardar cambios'),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            controller: _nombre,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(
+              labelText: 'Nombre del cliente',
+              prefixIcon: Icon(Icons.person_rounded, color: Brand.rojo),
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _telefono,
+            keyboardType: TextInputType.phone,
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(RegExp(r'[0-9 +]')),
+            ],
+            decoration: const InputDecoration(
+              labelText: 'Teléfono / WhatsApp',
+              prefixIcon: Icon(Icons.phone_rounded, color: Brand.verdeOscuro),
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _direccion,
+            decoration: const InputDecoration(
+              labelText: 'Dirección de entrega (opcional)',
+              prefixIcon: Icon(Icons.location_on_rounded, color: Brand.rojo),
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _notas,
+            maxLines: 2,
+            decoration: const InputDecoration(
+              labelText: 'Notas (opcional)',
+              prefixIcon: Icon(Icons.edit_note_rounded, color: Brand.amarillo),
+            ),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 10),
+            ErrorBox(message: _error!),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+// ------------------------------------------------------------
 // Pestaña: QR y pago
 // ------------------------------------------------------------
 class _QrTab extends StatefulWidget {
@@ -1069,6 +1295,7 @@ class _QrTabState extends State<_QrTab> {
   bool _cargandoQr = true;
   String? _qrError;
   bool _subiendo = false;
+  bool _quitando = false;
   bool _guardando = false;
   bool _notaInicializada = false;
 
@@ -1130,6 +1357,33 @@ class _QrTabState extends State<_QrTab> {
       }
     } finally {
       if (mounted) setState(() => _subiendo = false);
+    }
+  }
+
+  Future<void> _quitarQr() async {
+    final state = AppScope.read(context);
+    final token = state.token;
+    if (token == null) return;
+    final ok = await confirmDialog(
+      context,
+      title: '¿Quitar el QR de pago?',
+      message:
+          'Los clientes no verán el QR hasta que subas uno nuevo. Los pedidos ya creados se mantienen.',
+      confirmLabel: 'Quitar QR',
+      danger: true,
+      icon: Icons.qr_code_2_rounded,
+    );
+    if (!ok) return;
+    setState(() => _quitando = true);
+    try {
+      await Api.adminDeleteQr(token);
+      await state.refreshConfig();
+      await _cargarQr();
+      if (mounted) showToast(context, 'QR quitado.');
+    } on ApiException catch (e) {
+      if (mounted) showToast(context, e.message, error: true);
+    } finally {
+      if (mounted) setState(() => _quitando = false);
     }
   }
 
@@ -1242,6 +1496,24 @@ class _QrTabState extends State<_QrTab> {
                         ? 'Cambiar QR de pago'
                         : 'Subir QR de pago'),
               ),
+              if (tieneQr) ...[
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Brand.rojo,
+                    side: const BorderSide(color: Brand.rojo),
+                  ),
+                  onPressed: _quitando ? null : _quitarQr,
+                  icon: _quitando
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: Brand.rojo))
+                      : const Icon(Icons.delete_outline_rounded),
+                  label: Text(_quitando ? 'Quitando...' : 'Quitar QR'),
+                ),
+              ],
               const SizedBox(height: 6),
               const Text(
                 'Sube la foto o captura del QR de tu banco. Los clientes lo verán al pagar.',
@@ -1432,6 +1704,14 @@ class _UsersTabState extends State<_UsersTab> {
       return Center(child: ErrorBox(message: _error!, onRetry: _cargar));
     }
     final users = _usuarios ?? const <Usuario>[];
+    final equipo = users.where((u) => !u.esCliente).toList();
+    final clientes = users.where((u) => u.esCliente).toList();
+    final filas = <Object>[
+      'Equipo del local',
+      ...equipo,
+      'Clientes',
+      if (clientes.isEmpty) '_vacio_clientes' else ...clientes,
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1439,7 +1719,7 @@ class _UsersTabState extends State<_UsersTab> {
           children: [
             Expanded(
               child: Text(
-                'Crea usuarios y elige qué acciones puede hacer cada uno.',
+                'Gestiona al equipo del local y a los clientes registrados.',
                 style: const TextStyle(color: Brand.textoSuave, fontSize: 13),
               ),
             ),
@@ -1454,10 +1734,41 @@ class _UsersTabState extends State<_UsersTab> {
         const SizedBox(height: 10),
         Expanded(
           child: ListView.separated(
-            itemCount: users.length,
+            itemCount: filas.length,
             separatorBuilder: (_, __) => const SizedBox(height: 10),
             itemBuilder: (_, i) {
-              final u = users[i];
+              final f = filas[i];
+              if (f is String) {
+                if (f == '_vacio_clientes') {
+                  return const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 4),
+                    child: Text('Todavía no hay clientes registrados.',
+                        style:
+                            TextStyle(color: Brand.textoSuave, fontSize: 13)),
+                  );
+                }
+                final esEquipo = f == 'Equipo del local';
+                final n = esEquipo ? equipo.length : clientes.length;
+                return Padding(
+                  padding: EdgeInsets.only(top: i == 0 ? 0 : 12, bottom: 2),
+                  child: Row(
+                    children: [
+                      Icon(
+                          esEquipo
+                              ? Icons.badge_rounded
+                              : Icons.people_alt_rounded,
+                          size: 18,
+                          color: esEquipo ? Brand.morado : Brand.azul),
+                      const SizedBox(width: 6),
+                      Text('$f ($n)',
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w900,
+                              color: Brand.texto)),
+                    ],
+                  ),
+                );
+              }
+              final u = f as Usuario;
               return Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
@@ -1471,7 +1782,11 @@ class _UsersTabState extends State<_UsersTab> {
                     Row(
                       children: [
                         CircleAvatar(
-                          backgroundColor: (u.esDueno ? Brand.rojo : Brand.morado)
+                          backgroundColor: (u.esDueno
+                                  ? Brand.rojo
+                                  : u.esCliente
+                                      ? Brand.azul
+                                      : Brand.morado)
                               .withValues(alpha: 0.14),
                           child: Text(
                             u.nombre.isNotEmpty
@@ -1479,7 +1794,11 @@ class _UsersTabState extends State<_UsersTab> {
                                 : '?',
                             style: TextStyle(
                                 fontWeight: FontWeight.w900,
-                                color: u.esDueno ? Brand.rojo : Brand.morado),
+                                color: u.esDueno
+                                    ? Brand.rojo
+                                    : u.esCliente
+                                        ? Brand.azul
+                                        : Brand.morado),
                           ),
                         ),
                         const SizedBox(width: 10),
@@ -1497,13 +1816,21 @@ class _UsersTabState extends State<_UsersTab> {
                                   ),
                                   const SizedBox(width: 6),
                                   StatusBadge(
-                                    label: u.esDueno ? 'Dueño' : 'Empleado',
+                                    label: u.esDueno
+                                        ? 'Dueño'
+                                        : u.esCliente
+                                            ? 'Cliente'
+                                            : 'Empleado',
                                     color: u.esDueno
                                         ? Brand.rojo
-                                        : Brand.morado,
+                                        : u.esCliente
+                                            ? Brand.azul
+                                            : Brand.morado,
                                     icon: u.esDueno
                                         ? Icons.star_rounded
-                                        : Icons.badge_rounded,
+                                        : u.esCliente
+                                            ? Icons.person_rounded
+                                            : Icons.badge_rounded,
                                   ),
                                   if (!u.activo) ...[
                                     const SizedBox(width: 4),
@@ -1518,6 +1845,11 @@ class _UsersTabState extends State<_UsersTab> {
                               Text('@${u.usuario}',
                                   style: const TextStyle(
                                       color: Brand.textoSuave, fontSize: 13)),
+                              if (u.telefono != null && u.telefono!.isNotEmpty)
+                                Text('Tel: ${u.telefono}',
+                                    style: const TextStyle(
+                                        color: Brand.textoSuave,
+                                        fontSize: 12.5)),
                             ],
                           ),
                         ),
@@ -1545,6 +1877,11 @@ class _UsersTabState extends State<_UsersTab> {
                     const SizedBox(height: 6),
                     if (u.esDueno)
                       const Text('Acceso total a todas las acciones.',
+                          style: TextStyle(
+                              color: Brand.textoSuave, fontSize: 12.5))
+                    else if (u.esCliente)
+                      const Text(
+                          'Cuenta de cliente: puede pedir y ver sus pedidos.',
                           style: TextStyle(
                               color: Brand.textoSuave, fontSize: 12.5))
                     else if (u.permisos.isEmpty)
@@ -1616,8 +1953,10 @@ class UserDialog extends StatefulWidget {
 class _UserDialogState extends State<UserDialog> {
   late final TextEditingController _nombre;
   late final TextEditingController _usuario;
+  late final TextEditingController _telefono;
   final _pass = TextEditingController();
   final Set<String> _permisos = {};
+  late String _rol;
   bool _verPass = false;
   bool _guardando = false;
   String? _error;
@@ -1630,6 +1969,8 @@ class _UserDialogState extends State<UserDialog> {
     final u = widget.usuario;
     _nombre = TextEditingController(text: u?.nombre ?? '');
     _usuario = TextEditingController(text: u?.usuario ?? '');
+    _telefono = TextEditingController(text: u?.telefono ?? '');
+    _rol = u?.esCliente == true ? 'cliente' : 'empleado';
     if (u != null) _permisos.addAll(u.permisos);
   }
 
@@ -1637,6 +1978,7 @@ class _UserDialogState extends State<UserDialog> {
   void dispose() {
     _nombre.dispose();
     _usuario.dispose();
+    _telefono.dispose();
     _pass.dispose();
     super.dispose();
   }
@@ -1663,6 +2005,11 @@ class _UserDialogState extends State<UserDialog> {
       setState(() => _error = 'La contraseña debe tener al menos 4 caracteres.');
       return;
     }
+    final digitos = _telefono.text.replaceAll(RegExp(r'\D'), '');
+    if (_telefono.text.trim().isNotEmpty && digitos.length < 6) {
+      setState(() => _error = 'Escribe un teléfono válido.');
+      return;
+    }
     setState(() {
       _guardando = true;
       _error = null;
@@ -1674,7 +2021,8 @@ class _UserDialogState extends State<UserDialog> {
           widget.usuario!.id,
           nombre: _nombre.text.trim(),
           password: _pass.text.isEmpty ? null : _pass.text,
-          permisos: _permisos.toList(),
+          permisos: _rol == 'cliente' ? null : _permisos.toList(),
+          telefono: _telefono.text.trim(),
         );
       } else {
         await Api.adminCreateUser(
@@ -1682,7 +2030,9 @@ class _UserDialogState extends State<UserDialog> {
           nombre: _nombre.text.trim(),
           usuario: _usuario.text.trim().toLowerCase(),
           password: _pass.text,
-          permisos: _permisos.toList(),
+          permisos: _rol == 'cliente' ? const [] : _permisos.toList(),
+          rol: _rol,
+          telefono: _telefono.text.trim(),
         );
       }
       if (mounted) Navigator.of(context).pop(true);
@@ -1744,6 +2094,18 @@ class _UserDialogState extends State<UserDialog> {
           ),
           const SizedBox(height: 10),
           TextField(
+            controller: _telefono,
+            keyboardType: TextInputType.phone,
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(RegExp(r'[0-9 +]')),
+            ],
+            decoration: const InputDecoration(
+              labelText: 'Teléfono / WhatsApp (opcional)',
+              prefixIcon: Icon(Icons.phone_rounded, color: Brand.verdeOscuro),
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
             controller: _pass,
             obscureText: !_verPass,
             decoration: InputDecoration(
@@ -1762,6 +2124,39 @@ class _UserDialogState extends State<UserDialog> {
               ),
             ),
           ),
+          if (!_esEdicion) ...[
+            const SizedBox(height: 14),
+            const Text('Tipo de usuario',
+                style: TextStyle(
+                    fontWeight: FontWeight.w800, color: Brand.texto)),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(
+                  child: _RolBtn(
+                    label: 'Empleado',
+                    sub: 'Trabaja en el local',
+                    icon: Icons.badge_rounded,
+                    color: Brand.morado,
+                    selected: _rol == 'empleado',
+                    onTap: () => setState(() => _rol = 'empleado'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _RolBtn(
+                    label: 'Cliente',
+                    sub: 'Solo pide y ve sus pedidos',
+                    icon: Icons.person_rounded,
+                    color: Brand.azul,
+                    selected: _rol == 'cliente',
+                    onTap: () => setState(() => _rol = 'cliente'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+          if (_rol != 'cliente') ...[
           const SizedBox(height: 14),
           const Text('Acciones permitidas',
               style: TextStyle(
@@ -1810,8 +2205,543 @@ class _UserDialogState extends State<UserDialog> {
               ),
             );
           }),
+          ] else ...[
+            const SizedBox(height: 12),
+            const Text(
+                'Los clientes solo pueden hacer pedidos y ver los suyos.',
+                style: TextStyle(color: Brand.textoSuave, fontSize: 12.5)),
+          ],
           if (_error != null) ...[
             const SizedBox(height: 6),
+            ErrorBox(message: _error!),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _RolBtn extends StatelessWidget {
+  final String label;
+  final String sub;
+  final IconData icon;
+  final Color color;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _RolBtn({
+    required this.label,
+    required this.sub,
+    required this.icon,
+    required this.color,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: selected ? color.withValues(alpha: 0.10) : Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: selected ? color : Brand.borde,
+            width: selected ? 2 : 1,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(icon, size: 18, color: selected ? color : Brand.textoSuave),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(label,
+                      style: TextStyle(
+                          fontWeight:
+                              selected ? FontWeight.w900 : FontWeight.w700,
+                          color: Brand.texto)),
+                ),
+                Icon(
+                  selected
+                      ? Icons.radio_button_checked_rounded
+                      : Icons.radio_button_off_rounded,
+                  size: 18,
+                  color: selected ? color : Brand.borde,
+                ),
+              ],
+            ),
+            const SizedBox(height: 2),
+            Text(sub,
+                style: const TextStyle(
+                    color: Brand.textoSuave, fontSize: 11.5)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ------------------------------------------------------------
+// Pestaña: Productos (menú editable)
+// ------------------------------------------------------------
+class _ProductsTab extends StatefulWidget {
+  const _ProductsTab({super.key});
+
+  @override
+  State<_ProductsTab> createState() => _ProductsTabState();
+}
+
+class _ProductsTabState extends State<_ProductsTab> {
+  List<Producto>? _productos;
+  bool _cargando = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargar();
+  }
+
+  Future<void> _cargar() async {
+    setState(() {
+      _cargando = true;
+      _error = null;
+    });
+    try {
+      final menu = await Api.getMenu();
+      if (!mounted) return;
+      setState(() {
+        _productos = menu.productos;
+        _cargando = false;
+      });
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          _cargando = false;
+          _error = e.message;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _cargando = false;
+          _error = 'No se pudo cargar el menú.';
+        });
+      }
+    }
+  }
+
+  Future<void> _recargarTodo() async {
+    await AppScope.read(context).reloadPublic();
+    await _cargar();
+  }
+
+  Future<void> _nuevo() async {
+    final token = AppScope.read(context).token;
+    if (token == null) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => ProductDialog(token: token),
+    );
+    if (ok == true) await _recargarTodo();
+  }
+
+  Future<void> _editar(Producto p) async {
+    final token = AppScope.read(context).token;
+    if (token == null) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => ProductDialog(token: token, producto: p),
+    );
+    if (ok == true) await _recargarTodo();
+  }
+
+  Future<void> _borrar(Producto p) async {
+    final state = AppScope.read(context);
+    final token = state.token;
+    if (token == null) return;
+    final ok = await confirmDialog(
+      context,
+      title: '¿Borrar ${p.nombre}?',
+      message:
+          'El producto ya no aparecerá en el menú. Los pedidos anteriores no cambian.',
+      confirmLabel: 'Borrar producto',
+      danger: true,
+      icon: Icons.delete_forever_rounded,
+    );
+    if (!ok) return;
+    try {
+      await Api.adminDeleteProduct(token, p.id);
+      if (!mounted) return;
+      showToast(context, 'Producto borrado.');
+      await _recargarTodo();
+    } on ApiException catch (e) {
+      if (mounted) showToast(context, e.message, error: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final moneda = state.menu?.negocio.moneda ?? 'Bs';
+    if (_cargando && _productos == null) {
+      return const LoadingBox(label: 'Cargando productos...');
+    }
+    if (_error != null && _productos == null) {
+      return Center(child: ErrorBox(message: _error!, onRetry: _cargar));
+    }
+    final productos = _productos ?? const <Producto>[];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'Agrega, edita o borra pizzas, slices y sus precios. Los cambios se ven al instante en la tienda.',
+                style: TextStyle(color: Brand.textoSuave, fontSize: 13),
+              ),
+            ),
+            const SizedBox(width: 8),
+            FilledButton.icon(
+              onPressed: _nuevo,
+              icon: const Icon(Icons.add_rounded, size: 18),
+              label: const Text('Nuevo producto'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Expanded(
+          child: productos.isEmpty
+              ? const Center(
+                  child: Text('No hay productos en el menú.',
+                      style: TextStyle(color: Brand.textoSuave)),
+                )
+              : ListView.separated(
+                  itemCount: productos.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 10),
+                  itemBuilder: (_, i) {
+                    final p = productos[i];
+                    return Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: Brand.borde),
+                      ),
+                      child: Row(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: ProductImage(p.imagen,
+                                width: 64, height: 64),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Text(p.nombre,
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            color: Brand.texto)),
+                                    if (p.destacado)
+                                      const StatusBadge(
+                                        label: 'Destacado',
+                                        color: Brand.amarillo,
+                                        icon: Icons.star_rounded,
+                                      ),
+                                    if (p.categoria == 'slice')
+                                      const StatusBadge(
+                                        label: 'Slice',
+                                        color: Brand.naranja,
+                                        icon: Icons.local_fire_department_rounded,
+                                      ),
+                                  ],
+                                ),
+                                const SizedBox(height: 2),
+                                Text(formatBs(p.precio, moneda),
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w900,
+                                        color: Brand.rojo)),
+                                if (p.ingredientes.isNotEmpty)
+                                  Text(
+                                    p.ingredientes.join(' · '),
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                        color: Brand.textoSuave,
+                                        fontSize: 12.5),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Editar',
+                            onPressed: () => _editar(p),
+                            icon: const Icon(Icons.edit_rounded,
+                                color: Brand.azul),
+                          ),
+                          IconButton(
+                            tooltip: 'Borrar',
+                            onPressed: () => _borrar(p),
+                            icon: const Icon(Icons.delete_rounded,
+                                color: Brand.rojo),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+// ------------------------------------------------------------
+// Diálogo: crear / editar producto
+// ------------------------------------------------------------
+class ProductDialog extends StatefulWidget {
+  final String token;
+  final Producto? producto;
+  const ProductDialog({super.key, required this.token, this.producto});
+
+  @override
+  State<ProductDialog> createState() => _ProductDialogState();
+}
+
+class _ProductDialogState extends State<ProductDialog> {
+  late final TextEditingController _nombre;
+  late final TextEditingController _precio;
+  late final TextEditingController _ingredientes;
+  late String _categoria;
+  late bool _destacado;
+  String? _imagenActual;
+  String? _imagenDataUrl;
+  Uint8List? _nuevaImagen;
+  bool _guardando = false;
+  String? _error;
+
+  bool get _esEdicion => widget.producto != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final p = widget.producto;
+    _nombre = TextEditingController(text: p?.nombre ?? '');
+    _precio = TextEditingController(text: p != null ? '${p.precio}' : '');
+    _ingredientes =
+        TextEditingController(text: p?.ingredientes.join(', ') ?? '');
+    _categoria = p?.categoria == 'slice' ? 'slice' : 'pizzas';
+    _destacado = p?.destacado ?? false;
+    _imagenActual = p?.imagen;
+  }
+
+  @override
+  void dispose() {
+    _nombre.dispose();
+    _precio.dispose();
+    _ingredientes.dispose();
+    super.dispose();
+  }
+
+  Future<void> _elegirImagen() async {
+    try {
+      final dataUrl = await pickImageDataUrl(maxWidth: 1000, quality: 82);
+      if (dataUrl == null || !mounted) return;
+      setState(() {
+        _imagenDataUrl = dataUrl;
+        _nuevaImagen = base64Decode(dataUrl.split(',').last);
+        _imagenActual = null;
+        _error = null;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() =>
+            _error = e.toString().replaceFirst('Exception: ', ''));
+      }
+    }
+  }
+
+  Future<void> _guardar() async {
+    final nombre = _nombre.text.trim();
+    if (nombre.length < 2) {
+      setState(() => _error = 'Escribe el nombre del producto.');
+      return;
+    }
+    final precio = int.tryParse(_precio.text.trim());
+    if (precio == null || precio < 0) {
+      setState(() => _error = 'Escribe un precio válido (solo números).');
+      return;
+    }
+    final ing = _ingredientes.text
+        .split(',')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    setState(() {
+      _guardando = true;
+      _error = null;
+    });
+    try {
+      if (_esEdicion) {
+        await Api.adminUpdateProduct(
+          widget.token,
+          widget.producto!.id,
+          nombre: nombre,
+          categoria: _categoria,
+          ingredientes: ing,
+          precio: precio,
+          destacado: _destacado,
+          imagen: _imagenDataUrl,
+        );
+      } else {
+        await Api.adminCreateProduct(
+          widget.token,
+          nombre: nombre,
+          categoria: _categoria,
+          ingredientes: ing,
+          precio: precio,
+          destacado: _destacado,
+          imagen: _imagenDataUrl,
+        );
+      }
+      if (mounted) Navigator.of(context).pop(true);
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'No se pudo guardar el producto.');
+    } finally {
+      if (mounted) setState(() => _guardando = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ModalShell(
+      title: _esEdicion ? 'Editar producto' : 'Nuevo producto',
+      icon: Icons.local_pizza_rounded,
+      iconColor: Brand.naranja,
+      maxWidth: 500,
+      footer: FilledButton.icon(
+        onPressed: _guardando ? null : _guardar,
+        icon: _guardando
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(
+                    strokeWidth: 2, color: Colors.white))
+            : const Icon(Icons.save_rounded),
+        label: Text(_guardando
+            ? 'Guardando...'
+            : _esEdicion
+                ? 'Guardar cambios'
+                : 'Crear producto'),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            height: 150,
+            decoration: BoxDecoration(
+              color: Brand.crema2,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: Brand.borde),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: _nuevaImagen != null
+                ? Image.memory(_nuevaImagen!, fit: BoxFit.cover)
+                : ProductImage(_imagenActual ?? '', fit: BoxFit.cover),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: _guardando ? null : _elegirImagen,
+            icon: const Icon(Icons.image_rounded),
+            label: Text(_esEdicion ? 'Cambiar imagen' : 'Elegir imagen'),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _nombre,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(
+              labelText: 'Nombre',
+              hintText: 'Ej: Pizza Napolitana',
+              prefixIcon: Icon(Icons.local_pizza_rounded, color: Brand.rojo),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _precio,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  decoration: const InputDecoration(
+                    labelText: 'Precio (Bs)',
+                    prefixIcon: Icon(Icons.payments_rounded,
+                        color: Brand.verdeOscuro),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: DropdownButtonFormField<String>(
+                  initialValue: _categoria,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Tipo',
+                    prefixIcon: Icon(Icons.category_rounded,
+                        color: Brand.naranja),
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 'pizzas', child: Text('Pizza')),
+                    DropdownMenuItem(
+                        value: 'slice', child: Text('Slice / promo')),
+                  ],
+                  onChanged: (v) => setState(() => _categoria = v ?? 'pizzas'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _ingredientes,
+            decoration: const InputDecoration(
+              labelText: 'Ingredientes',
+              hintText: 'Jamón, Queso',
+              prefixIcon: Icon(Icons.list_alt_rounded, color: Brand.azul),
+              helperText: 'Sepáralos con comas.',
+            ),
+          ),
+          const SizedBox(height: 6),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            value: _destacado,
+            activeThumbColor: Brand.amarillo,
+            title: const Text('Destacado',
+                style: TextStyle(
+                    fontWeight: FontWeight.w800, color: Brand.texto)),
+            subtitle: const Text('Muestra la etiqueta "Más pedida" en el menú.',
+                style: TextStyle(color: Brand.textoSuave, fontSize: 12.5)),
+            onChanged: (v) => setState(() => _destacado = v),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 8),
             ErrorBox(message: _error!),
           ],
         ],
