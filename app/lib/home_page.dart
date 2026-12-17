@@ -20,6 +20,10 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _abrirCarrito() async {
     final state = AppScope.read(context);
+    if (!state.isLogged) {
+      await _abrirAuth();
+      return;
+    }
     if (state.cart.isEmpty) {
       showToast(context, 'Tu carrito está vacío. Agrega una pizza primero.');
       return;
@@ -50,6 +54,10 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _abrirSeguimiento() async {
     final state = AppScope.read(context);
+    if (!state.isLogged) {
+      await _abrirAuth();
+      return;
+    }
     final res = await showDialog<String>(
       context: context,
       builder: (_) => TrackDialog(codigoInicial: state.activeOrder?.codigo),
@@ -137,7 +145,7 @@ class _HomePageState extends State<HomePage> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                if (state.cartCount > 0) ...[
+                if (state.isLogged && state.cartCount > 0) ...[
                   FloatingActionButton.extended(
                     heroTag: 'fab-cart',
                     backgroundColor: Brand.rojo,
@@ -332,25 +340,27 @@ class _TopBar extends StatelessWidget {
             ],
           ),
         ),
-        _IconAction(
-          icon: Icons.receipt_long_rounded,
-          tooltip: 'Seguir mi pedido',
-          color: Brand.amarillo,
-          badge: hasOrder ? true : null,
-          badgeColor: Brand.amarillo,
-          onTap: onTrack,
-        ),
-        const SizedBox(width: 6),
-        _IconAction(
-          icon: Icons.shopping_bag_rounded,
-          tooltip: 'Ver mi pedido',
-          color: Brand.rojo,
-          badge: cartCount > 0 ? true : null,
-          badgeColor: Brand.rojo,
-          count: cartCount,
-          onTap: onCart,
-        ),
-        const SizedBox(width: 6),
+        if (state.isLogged) ...[
+          _IconAction(
+            icon: Icons.receipt_long_rounded,
+            tooltip: 'Mis pedidos',
+            color: Brand.amarillo,
+            badge: hasOrder ? true : null,
+            badgeColor: Brand.amarillo,
+            onTap: onTrack,
+          ),
+          const SizedBox(width: 6),
+          _IconAction(
+            icon: Icons.shopping_bag_rounded,
+            tooltip: 'Ver mi pedido',
+            color: Brand.rojo,
+            badge: cartCount > 0 ? true : null,
+            badgeColor: Brand.rojo,
+            count: cartCount,
+            onTap: onCart,
+          ),
+          const SizedBox(width: 6),
+        ],
         _IconAction(
           icon: state.isLogged
               ? Icons.account_circle_rounded
@@ -532,22 +542,22 @@ class _Hero extends StatelessWidget {
                   icon: const Icon(Icons.help_center_rounded),
                   label: const Text('Cómo pedir'),
                 ),
-                TextButton.icon(
-                  onPressed: onPedir,
-                  icon: const Icon(Icons.shopping_bag_rounded, size: 18),
-                  label: const Text('Mi pedido'),
-                ),
-                if (!state.isLogged)
-                  FilledButton.tonalIcon(
-                    onPressed: onCuenta,
-                    icon: const Icon(Icons.login_rounded, size: 18),
-                    label: const Text('Iniciar sesión'),
-                  )
-                else
+                if (state.isLogged) ...[
+                  TextButton.icon(
+                    onPressed: onPedir,
+                    icon: const Icon(Icons.shopping_bag_rounded, size: 18),
+                    label: const Text('Mi pedido'),
+                  ),
                   OutlinedButton.icon(
                     onPressed: onCuenta,
                     icon: const Icon(Icons.account_circle_rounded, size: 18),
                     label: const Text('Mi cuenta'),
+                  ),
+                ] else
+                  FilledButton.tonalIcon(
+                    onPressed: onCuenta,
+                    icon: const Icon(Icons.login_rounded, size: 18),
+                    label: const Text('Iniciar sesión'),
                   ),
               ],
             ),
@@ -877,6 +887,19 @@ class _PromoCard extends StatelessWidget {
                           fontWeight: FontWeight.w900)),
                   if (!existe)
                     const SizedBox.shrink()
+                  else if (!state.isLogged)
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: Brand.amarillo,
+                        foregroundColor: Brand.carbon,
+                      ),
+                      onPressed: () => showDialog<bool>(
+                        context: context,
+                        builder: (_) => const AuthDialog(),
+                      ),
+                      icon: const Icon(Icons.login_rounded),
+                      label: const Text('Inicia sesión para pedir'),
+                    )
                   else if (qty == 0)
                     FilledButton.icon(
                       style: FilledButton.styleFrom(
@@ -1098,7 +1121,22 @@ class _PizzaCard extends StatelessWidget {
                               fontWeight: FontWeight.w900,
                               color: Brand.rojo)),
                     ),
-                    if (qty == 0)
+                    if (!state.isLogged)
+                      FilledButton.tonalIcon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: Brand.rojo.withValues(alpha: 0.10),
+                          foregroundColor: Brand.rojo,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 10),
+                        ),
+                        onPressed: () => showDialog<bool>(
+                          context: context,
+                          builder: (_) => const AuthDialog(),
+                        ),
+                        icon: const Icon(Icons.login_rounded, size: 18),
+                        label: const Text('Iniciar sesión'),
+                      )
+                    else if (qty == 0)
                       FilledButton.tonalIcon(
                         style: FilledButton.styleFrom(
                           backgroundColor: Brand.rojo.withValues(alpha: 0.10),

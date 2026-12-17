@@ -96,6 +96,13 @@ class AppState extends ChangeNotifier {
           await prefs.remove('forno_active_order');
         }
       }
+      if (token == null) {
+        // Sin sesión no hay carrito ni pedido activo.
+        cart.clear();
+        activeOrder = null;
+        await prefs.remove('forno_cart');
+        await prefs.remove('forno_active_order');
+      }
     } on ApiException catch (e) {
       loadError = e.message;
     } catch (_) {
@@ -126,6 +133,7 @@ class AppState extends ChangeNotifier {
   }
 
   void addToCart(String id, [int qty = 1]) {
+    if (!isLogged) return;
     final p = productById(id);
     if (p == null) return;
     final next = ((cart[id] ?? 0) + qty).clamp(1, 50);
@@ -234,9 +242,11 @@ class AppState extends ChangeNotifier {
     user = null;
     acciones = [];
     activeOrder = null;
+    cart.clear();
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('forno_admin_token');
     await prefs.remove('forno_active_order');
+    await prefs.remove('forno_cart');
     notifyListeners();
   }
 }
