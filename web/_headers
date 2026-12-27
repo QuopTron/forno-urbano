@@ -2,7 +2,15 @@
   Cache-Control: no-cache
 /flutter_bootstrap.js
   Cache-Control: no-cache
+/main.dart.js
+  Cache-Control: no-cache
+/flutter_service_worker.js
+  Cache-Control: no-cache
 /manifest.json
   Cache-Control: no-cache
 /assets/*
   Cache-Control: public, max-age=604800
+/assets/assets/pizzas3d/*
+  Cache-Control: no-cache
+/assets/assets/pizzas/*
+  Cache-Control: no-cache

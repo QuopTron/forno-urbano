@@ -1,7 +1,12 @@
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:http/http.dart' as http;
+import 'caja_modelos.dart';
+import 'gestion_modelos.dart';
 import 'models.dart';
+import 'root_modelos.dart';
+import 'root_resumen_modelos.dart';
+import 'ubicacion.dart';
 
 /// URL del Worker Rust. Se puede cambiar al compilar con:
 /// flutter build ... --dart-define=API_BASE=https://otra-url
@@ -138,6 +143,11 @@ class Api {
     required String metodo,
     String? direccion,
     String? notas,
+    String pagoMetodo = 'qr',
+    int? pagaCon,
+    double? lat,
+    double? lng,
+    String? recojoHora,
   }) async {
     final data = await _send('POST', '/api/orders', token: token, body: {
       'items': items,
@@ -147,6 +157,12 @@ class Api {
       if (direccion != null && direccion.trim().isNotEmpty)
         'direccion': direccion.trim(),
       if (notas != null && notas.trim().isNotEmpty) 'notas': notas.trim(),
+      if (pagoMetodo == 'efectivo') 'pago_metodo': 'efectivo',
+      if (pagaCon != null && pagaCon > 0) 'paga_con': pagaCon,
+      if (lat != null && lng != null) 'lat': lat,
+      if (lat != null && lng != null) 'lng': lng,
+      if (recojoHora != null && recojoHora.trim().isNotEmpty)
+        'recojo_hora': recojoHora.trim(),
     });
     return Pedido.fromJson(
         (data['pedido'] as Map).cast<String, dynamic>());
@@ -190,18 +206,18 @@ class Api {
     );
   }
 
+  /// Crea la cuenta de un cliente: el correo sirve para iniciar sesión.
   static Future<({String token, Usuario usuario})> register({
     required String nombre,
-    required String usuario,
+    required String email,
+    required String telefono,
     required String password,
-    String? telefono,
   }) async {
     final data = await _send('POST', '/api/auth/register', body: {
       'nombre': nombre,
-      'usuario': usuario,
+      'email': email.trim(),
+      'telefono': telefono.trim(),
       'password': password,
-      if (telefono != null && telefono.trim().isNotEmpty)
-        'telefono': telefono.trim(),
     });
     return (
       token: data['token'] as String? ?? '',
@@ -213,11 +229,13 @@ class Api {
   static Future<Usuario> updateProfile(
     String token, {
     String? nombre,
+    String? email,
     String? telefono,
     String? password,
   }) async {
     final data = await _send('PATCH', '/api/auth/me', token: token, body: {
       if (nombre != null) 'nombre': nombre,
+      if (email != null && email.isNotEmpty) 'email': email,
       if (telefono != null) 'telefono': telefono,
       if (password != null && password.isNotEmpty) 'password': password,
     });
@@ -251,7 +269,9 @@ class Api {
       String? nombre,
       String? telefono,
       String? direccion,
-      String? notas}) async {
+      String? notas,
+      int? motoId,
+      bool quitarMoto = false}) async {
     final data = await _send('PATCH',
         '/api/admin/orders/${Uri.encodeComponent(codigo)}', token: token, body: {
       if (estado != null) 'estado': estado,
@@ -260,6 +280,8 @@ class Api {
       if (telefono != null) 'telefono': telefono,
       if (direccion != null) 'direccion': direccion,
       if (notas != null) 'notas': notas,
+      if (quitarMoto) 'quitar_moto': true,
+      if (!quitarMoto && motoId != null) 'moto_id': motoId,
     });
     return Pedido.fromJson(
         (data['pedido'] as Map).cast<String, dynamic>());
@@ -336,6 +358,15 @@ class Api {
         token: token);
   }
 
+  /// Guarda los datos públicos del negocio (solo el dueño).
+  static Future<Negocio> adminSaveNegocio(
+      String token, Map<String, dynamic> datos) async {
+    final data =
+        await _send('PUT', '/api/admin/negocio', token: token, body: datos);
+    return Negocio.fromJson(
+        (data['negocio'] as Map).cast<String, dynamic>());
+  }
+
   static Future<String> adminSaveSettings(String token, String pagoNota) async {
     final data = await _send('PUT', '/api/admin/settings',
         token: token, body: {'pago_nota': pagoNota});
@@ -401,5 +432,238 @@ class Api {
 
   static Future<void> adminDeleteUser(String token, int id) async {
     await _send('DELETE', '/api/admin/users/$id', token: token);
+  }
+
+  // ---------- Ubicaciones del cliente (1 a 3) ----------
+  static Future<List<Ubicacion>> getUbicaciones(String token) async {
+    final data = await _get('/api/ubicaciones', token: token);
+    return ((data['ubicaciones'] as List?) ?? const [])
+        .map((e) => Ubicacion.fromJson((e as Map).cast<String, dynamic>()))
+        .toList();
+  }
+
+  static Future<Ubicacion> crearUbicacion(
+    String token, {
+    required String etiqueta,
+    required String nombre,
+    required String direccion,
+    required double lat,
+    required double lng,
+  }) async {
+    final data = await _send('POST', '/api/ubicaciones', token: token, body: {
+      'etiqueta': etiqueta,
+      'nombre': nombre,
+      'direccion': direccion,
+      'lat': lat,
+      'lng': lng,
+    });
+    return Ubicacion.fromJson(
+        (data['ubicacion'] as Map).cast<String, dynamic>());
+  }
+
+  static Future<Ubicacion> actualizarUbicacion(
+    String token,
+    int id, {
+    required String etiqueta,
+    required String nombre,
+    required String direccion,
+    required double lat,
+    required double lng,
+  }) async {
+    final data =
+        await _send('PATCH', '/api/ubicaciones/$id', token: token, body: {
+      'etiqueta': etiqueta,
+      'nombre': nombre,
+      'direccion': direccion,
+      'lat': lat,
+      'lng': lng,
+    });
+    return Ubicacion.fromJson(
+        (data['ubicacion'] as Map).cast<String, dynamic>());
+  }
+
+  static Future<void> borrarUbicacion(String token, int id) async {
+    await _send('DELETE', '/api/ubicaciones/$id', token: token);
+  }
+
+  // ---------- Cocina y motociclista (Fase 5) ----------
+  /// Motociclistas activos para asignar pedidos de delivery.
+  static Future<List<({int id, String nombre, String telefono})>> adminMotos(
+      String token) async {
+    final data = await _get('/api/admin/motos', token: token);
+    return ((data['motos'] as List?) ?? const [])
+        .map((e) => (e as Map).cast<String, dynamic>())
+        .map((m) => (
+              id: (m['id'] as num?)?.toInt() ?? 0,
+              nombre: m['nombre'] as String? ?? '',
+              telefono: m['telefono'] as String? ?? '',
+            ))
+        .toList();
+  }
+
+  /// Pedidos de delivery asignados al motociclista con sesión.
+  static Future<List<Pedido>> motoPedidos(String token) async {
+    final data = await _get('/api/moto/pedidos', token: token);
+    return ((data['pedidos'] as List?) ?? const [])
+        .map((e) => Pedido.fromJson((e as Map).cast<String, dynamic>()))
+        .toList();
+  }
+
+  /// Avance del motociclista (salir, llegar, entregar) o su precio de envío.
+  static Future<Pedido> motoAccion(String token, String codigo,
+      {String? accion, int? precio}) async {
+    final data = await _send(
+        'PATCH', '/api/moto/pedidos/${Uri.encodeComponent(codigo)}',
+        token: token,
+        body: {
+          if (accion != null) 'accion': accion,
+          if (precio != null) 'precio': precio,
+        });
+    return Pedido.fromJson(
+        (data['pedido'] as Map).cast<String, dynamic>());
+  }
+
+  // ---------- Gestión y caja (Fase 6) ----------
+  /// Resumen del negocio: ganancias, pedidos, egresos, días y puntos rojos.
+  static Future<ResumenGestion> adminGestion(String token,
+      {required String desde, required String hasta}) async {
+    final data = await _get('/api/admin/gestion?desde=$desde&hasta=$hasta',
+        token: token);
+    return ResumenGestion.fromJson(data);
+  }
+
+  /// Egresos del dueño, opcionalmente filtrados por fecha.
+  static Future<List<Egreso>> adminEgresos(String token,
+      {String? desde, String? hasta}) async {
+    final q = <String>[];
+    if (desde != null) q.add('desde=$desde');
+    if (hasta != null) q.add('hasta=$hasta');
+    final ruta = '/api/admin/egresos${q.isEmpty ? '' : '?${q.join('&')}'}';
+    final data = await _get(ruta, token: token);
+    return ((data['egresos'] as List?) ?? const [])
+        .map((e) => Egreso.fromJson((e as Map).cast<String, dynamic>()))
+        .toList();
+  }
+
+  /// Guarda un egreso del dueño en un grupo (insumos, personal, etc.).
+  static Future<Egreso> adminCrearEgreso(String token,
+      {required String grupo,
+      required String descripcion,
+      required int monto,
+      required String fecha}) async {
+    final data = await _send('POST', '/api/admin/egresos', token: token, body: {
+      'grupo': grupo,
+      'descripcion': descripcion,
+      'monto': monto,
+      'fecha': fecha,
+    });
+    return Egreso.fromJson((data['egreso'] as Map).cast<String, dynamic>());
+  }
+
+  /// Corrige un egreso ya anotado (mismo formato que al crearlo).
+  static Future<Egreso> adminActualizarEgreso(String token, int id,
+      {required String grupo,
+      required String descripcion,
+      required int monto,
+      required String fecha}) async {
+    final data =
+        await _send('PUT', '/api/admin/egresos/$id', token: token, body: {
+      'grupo': grupo,
+      'descripcion': descripcion,
+      'monto': monto,
+      'fecha': fecha,
+    });
+    return Egreso.fromJson((data['egreso'] as Map).cast<String, dynamic>());
+  }
+
+  static Future<void> adminBorrarEgreso(String token, int id) async {
+    await _send('DELETE', '/api/admin/egresos/$id', token: token);
+  }
+
+  /// Estado de la caja: sesión abierta, efectivo de la sesión y arqueos.
+  static Future<EstadoCaja> adminCaja(String token) async {
+    final data = await _get('/api/admin/caja', token: token);
+    return EstadoCaja.fromJson(data);
+  }
+
+  /// Abre la caja con su fondo inicial.
+  static Future<SesionCaja> adminAbrirCaja(String token, int montoInicial) async {
+    final data = await _send('POST', '/api/admin/caja/abrir',
+        token: token, body: {'monto_inicial': montoInicial});
+    return SesionCaja.fromJson((data['sesion'] as Map).cast<String, dynamic>());
+  }
+
+  /// Cierra la caja con el efectivo contado y una nota para el arqueo.
+  static Future<SesionCaja> adminCerrarCaja(
+      String token, int montoContado, String nota) async {
+    final data = await _send('POST', '/api/admin/caja/cerrar',
+        token: token,
+        body: {'monto_contado': montoContado, 'nota': nota});
+    return SesionCaja.fromJson((data['sesion'] as Map).cast<String, dynamic>());
+  }
+
+  // ---------- Root y reportes (Fase 7) ----------
+  /// Cualquier usuario con sesión reporta un error de la app.
+  static Future<ReporteError> enviarReporte(String token,
+      {required String mensaje, String pantalla = '', String version = ''}) async {
+    final data = await _send('POST', '/api/reportes', token: token, body: {
+      'mensaje': mensaje,
+      'pantalla': pantalla,
+      'version': version,
+    });
+    return ReporteError.fromJson(
+        (data['reporte'] as Map).cast<String, dynamic>());
+  }
+
+  /// Los reportes del propio usuario, con la nota que dejó root.
+  static Future<List<ReporteError>> misReportes(String token) async {
+    final data = await _get('/api/reportes/mios', token: token);
+    return ((data['reportes'] as List?) ?? const [])
+        .map((e) => ReporteError.fromJson((e as Map).cast<String, dynamic>()))
+        .toList();
+  }
+
+  /// Reportes de errores para root, con filtro opcional por estado.
+  static Future<List<ReporteError>> rootReportes(String token,
+      {String? estado}) async {
+    final ruta = estado == null || estado.isEmpty
+        ? '/api/root/reportes'
+        : '/api/root/reportes?estado=$estado';
+    final data = await _get(ruta, token: token);
+    return ((data['reportes'] as List?) ?? const [])
+        .map((e) => ReporteError.fromJson((e as Map).cast<String, dynamic>()))
+        .toList();
+  }
+
+  /// Root cambia el estado y la nota de un reporte.
+  static Future<ReporteError> rootActualizarReporte(String token, int id,
+      {required String estado, String nota = ''}) async {
+    final data = await _send('PATCH', '/api/root/reportes/$id',
+        token: token, body: {'estado': estado, 'nota': nota});
+    return ReporteError.fromJson(
+        (data['reporte'] as Map).cast<String, dynamic>());
+  }
+
+  /// Resumen de la plataforma para root.
+  static Future<ResumenRoot> rootResumen(String token) async {
+    final data = await _get('/api/root/resumen', token: token);
+    return ResumenRoot.fromJson(data);
+  }
+
+  /// Todas las cuentas de la plataforma para root.
+  static Future<List<UsuarioRoot>> rootUsuarios(String token) async {
+    final data = await _get('/api/root/usuarios', token: token);
+    return ((data['usuarios'] as List?) ?? const [])
+        .map((e) => UsuarioRoot.fromJson((e as Map).cast<String, dynamic>()))
+        .toList();
+  }
+
+  /// Root activa o desactiva una cuenta del negocio.
+  static Future<UsuarioRoot> rootCambiarUsuario(
+      String token, int id, bool activo) async {
+    final data = await _send('PATCH', '/api/root/usuarios/$id',
+        token: token, body: {'activo': activo});
+    return UsuarioRoot.fromJson(
+        (data['usuario'] as Map).cast<String, dynamic>());
   }
 }

@@ -1,3 +1,5 @@
+import 'aditamento.dart';
+
 class Producto {
   final String id;
   final String nombre;
@@ -41,6 +43,21 @@ class Negocio {
   final String direccion;
   final String horario;
   final String moneda;
+  final String correo;
+  final String tiktok;
+  final String historia;
+  final String mision;
+  final String vision;
+  final double? mapaLat;
+  final double? mapaLng;
+  final int porcionesMin;
+  final int porcionesMax;
+  final String deliveryModo;
+  final int deliveryPrecio;
+  final int deliveryPorKm;
+  final int hornoMin;
+  final bool motoPrecioActivo;
+  final List<Aditamento> aditamentosCatalogo;
 
   const Negocio({
     required this.nombre,
@@ -50,17 +67,70 @@ class Negocio {
     required this.direccion,
     required this.horario,
     required this.moneda,
+    this.correo = '',
+    this.tiktok = '',
+    this.historia = '',
+    this.mision = '',
+    this.vision = '',
+    this.mapaLat,
+    this.mapaLng,
+    this.porcionesMin = 6,
+    this.porcionesMax = 8,
+    this.deliveryModo = 'fijo',
+    this.deliveryPrecio = 0,
+    this.deliveryPorKm = 0,
+    this.hornoMin = 4,
+    this.motoPrecioActivo = true,
+    this.aditamentosCatalogo = const [],
   });
 
-  factory Negocio.fromJson(Map<String, dynamic> j) => Negocio(
-        nombre: j['nombre'] as String? ?? 'Forno Urbano',
-        especialidad: j['especialidad'] as String? ?? 'Pizzas Artesanales',
-        whatsapp: j['whatsapp'] as String? ?? '59157884267',
-        whatsappVisible: j['whatsapp_visible'] as String? ?? '57884267',
-        direccion: j['direccion'] as String? ?? '',
-        horario: j['horario'] as String? ?? '',
-        moneda: j['moneda'] as String? ?? 'Bs',
-      );
+  /// Aditamentos que el dueño dejó activos para el cliente.
+  List<Aditamento> get aditamentos =>
+      aditamentosCatalogo.where((a) => a.activo).toList();
+
+  factory Negocio.fromJson(Map<String, dynamic> j) {
+    final mapa = (j['mapa'] as Map?)?.cast<String, dynamic>();
+    // Porciones: mínimo 6 (nunca menos) y máximo no menor que el mínimo.
+    final min = ((j['porciones_min'] as num?)?.toInt() ?? 6).clamp(6, 12);
+    final max = ((j['porciones_max'] as num?)?.toInt() ?? 8).clamp(min, 12);
+    // Precio de envío: modo (fijo, promedio o por km) y tarifas.
+    final modoEnvio = j['delivery_modo'] as String? ?? 'fijo';
+    // Catálogo de aditamentos; si no hay lista de activos, valen todos.
+    final activos = (j['aditamentos_activos'] as List?)
+        ?.map((e) => e.toString())
+        .toSet();
+    final catalogo = ((j['aditamentos_catalogo'] as List?) ?? const [])
+        .map((e) => (e as Map).cast<String, dynamic>())
+        .map((e) => Aditamento.fromJson(e,
+            activo: activos == null || activos.contains(e['id'])))
+        .toList();
+    return Negocio(
+      nombre: j['nombre'] as String? ?? 'Forno Urbano',
+      especialidad: j['especialidad'] as String? ?? 'Pizzas Artesanales',
+      whatsapp: j['whatsapp'] as String? ?? '59157884267',
+      whatsappVisible: j['whatsapp_visible'] as String? ?? '57884267',
+      direccion: j['direccion'] as String? ?? '',
+      horario: j['horario'] as String? ?? '',
+      moneda: j['moneda'] as String? ?? 'Bs',
+      correo: j['correo'] as String? ?? '',
+      tiktok: j['tiktok'] as String? ?? '',
+      historia: j['historia'] as String? ?? '',
+      mision: j['mision'] as String? ?? '',
+      vision: j['vision'] as String? ?? '',
+      mapaLat: (mapa?['lat'] as num?)?.toDouble(),
+      mapaLng: (mapa?['lng'] as num?)?.toDouble(),
+      porcionesMin: min,
+      porcionesMax: max,
+      deliveryModo: const ['fijo', 'promedio', 'por_km'].contains(modoEnvio)
+          ? modoEnvio
+          : 'fijo',
+      deliveryPrecio: ((j['delivery_precio'] as num?)?.toInt() ?? 0).clamp(0, 200),
+      deliveryPorKm: ((j['delivery_por_km'] as num?)?.toInt() ?? 0).clamp(0, 100),
+      hornoMin: ((j['horno_min'] as num?)?.toInt() ?? 4).clamp(1, 20),
+      motoPrecioActivo: j['moto_precio_activo'] != false,
+      aditamentosCatalogo: catalogo,
+    );
+  }
 }
 
 class Promocion {
@@ -128,6 +198,8 @@ class PedidoItem {
   final int precio;
   final int cantidad;
   final int subtotal;
+  final int? porciones;
+  final List<String> aditamentos;
 
   const PedidoItem({
     required this.id,
@@ -135,7 +207,16 @@ class PedidoItem {
     required this.precio,
     required this.cantidad,
     required this.subtotal,
+    this.porciones,
+    this.aditamentos = const [],
   });
+
+  /// Texto de personalización para el seguimiento y el panel: "8 porciones ·
+  /// Con Carne, Choclo"; vacío si la línea no tiene nada especial.
+  String get detalle => [
+        if ((porciones ?? 0) > 0) '$porciones porciones',
+        if (aditamentos.isNotEmpty) 'Con ${aditamentos.join(", ")}',
+      ].join(' · ');
 
   factory PedidoItem.fromJson(Map<String, dynamic> j) => PedidoItem(
         id: j['id'] as String? ?? '',
@@ -143,6 +224,10 @@ class PedidoItem {
         precio: (j['precio'] as num?)?.toInt() ?? 0,
         cantidad: (j['cantidad'] as num?)?.toInt() ?? 0,
         subtotal: (j['subtotal'] as num?)?.toInt() ?? 0,
+        porciones: (j['porciones'] as num?)?.toInt(),
+        aditamentos: ((j['aditamentos'] as List?) ?? const [])
+            .map((e) => e.toString())
+            .toList(),
       );
 }
 
@@ -157,6 +242,13 @@ class Pedido {
   final int total;
   final String estado;
   final String pagoEstado;
+  final String pagoMetodo;
+  final int envio;
+  final int? pagaCon;
+  final String? recojoHora;
+  final int? motoId;
+  final String motoEstado;
+  final int? motoPrecio;
   final bool tieneComprobante;
   final String creadoEn;
 
@@ -171,9 +263,29 @@ class Pedido {
     required this.total,
     required this.estado,
     required this.pagoEstado,
+    this.pagoMetodo = 'qr',
+    this.envio = 0,
+    this.pagaCon,
+    this.recojoHora,
+    this.motoId,
+    this.motoEstado = '',
+    this.motoPrecio,
     required this.tieneComprobante,
     required this.creadoEn,
   });
+
+  /// True si el pedido se paga en efectivo (al recibir o al recoger).
+  bool get esEfectivo => pagoMetodo == 'efectivo';
+
+  /// Suma de los productos, sin el envío.
+  int get subtotal => total - envio;
+
+  /// Cambio que se devuelve al cliente (solo efectivo con monto mayor).
+  int? get cambio {
+    final monto = pagaCon;
+    if (!esEfectivo || monto == null || monto <= total) return null;
+    return monto - total;
+  }
 
   factory Pedido.fromJson(Map<String, dynamic> j) => Pedido(
         codigo: j['codigo'] as String? ?? '',
@@ -188,6 +300,13 @@ class Pedido {
         total: (j['total'] as num?)?.toInt() ?? 0,
         estado: j['estado'] as String? ?? 'esperando_pago',
         pagoEstado: j['pago_estado'] as String? ?? 'pendiente',
+        pagoMetodo: j['pago_metodo'] as String? ?? 'qr',
+        envio: (j['envio'] as num?)?.toInt() ?? 0,
+        pagaCon: (j['paga_con'] as num?)?.toInt(),
+        recojoHora: j['recojo_hora'] as String?,
+        motoId: (j['moto_id'] as num?)?.toInt(),
+        motoEstado: j['moto_estado'] as String? ?? '',
+        motoPrecio: (j['moto_precio'] as num?)?.toInt(),
         tieneComprobante: j['tiene_comprobante'] == true,
         creadoEn: j['creado_en'] as String? ?? '',
       );
@@ -200,6 +319,9 @@ class Usuario {
   final String rol;
   final bool esDueno;
   final bool esCliente;
+  final bool esMotociclista;
+  final bool esRoot;
+  final String? email;
   final String? telefono;
   final bool activo;
   final List<String> permisos;
@@ -211,6 +333,9 @@ class Usuario {
     required this.rol,
     required this.esDueno,
     this.esCliente = false,
+    this.esMotociclista = false,
+    this.esRoot = false,
+    this.email,
     this.telefono,
     required this.activo,
     required this.permisos,
@@ -223,6 +348,10 @@ class Usuario {
         rol: j['rol'] as String? ?? 'empleado',
         esDueno: j['es_dueno'] == true,
         esCliente: j['es_cliente'] == true || j['rol'] == 'cliente',
+        esMotociclista:
+            j['es_motociclista'] == true || j['rol'] == 'motociclista',
+        esRoot: j['es_root'] == true || j['rol'] == 'root',
+        email: j['email'] as String?,
         telefono: j['telefono'] as String?,
         activo: j['activo'] == true,
         permisos: ((j['permisos'] as List?) ?? const [])
@@ -244,6 +373,7 @@ class Accion {
 const estadoLabels = <String, String>{
   'esperando_pago': 'Esperando pago',
   'pago_en_revision': 'Pago en revisión',
+  'por_confirmar': 'Por confirmar',
   'confirmado': 'Pago confirmado',
   'en_preparacion': 'En preparación',
   'en_camino': 'En camino',

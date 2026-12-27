@@ -4,8 +4,14 @@ import 'package:flutter/services.dart';
 import 'api.dart';
 import 'app_state.dart';
 import 'auth_dialogs.dart';
+import 'carrito.dart';
+import 'checkout_entrega.dart';
+import 'checkout_partes.dart';
+import 'checkout_pago.dart';
+import 'entrega_reglas.dart';
 import 'models.dart';
 import 'theme.dart';
+import 'ubicacion.dart';
 import 'utils.dart';
 import 'widgets.dart';
 
@@ -26,6 +32,12 @@ class _CartDialogState extends State<CartDialog> {
   final _notas = TextEditingController();
   final _formKey = GlobalKey<FormState>();
   String _metodo = 'delivery';
+  String _pagoMetodo = 'qr';
+  final _pagaCon = TextEditingController();
+  int? _ubicacionId; // null = escribir otra dirección
+  double? _lat;
+  double? _lng;
+  int? _recojoMin; // null = lo antes posible
   bool _enviando = false;
   bool _prefijado = false;
   String? _error;
@@ -40,7 +52,22 @@ class _CartDialogState extends State<CartDialog> {
         _nombre.text = u.nombre;
         _telefono.text = u.telefono ?? '';
       }
+      // Si el cliente ya tiene ubicaciones guardadas, se elige la primera.
+      final ubicaciones = AppScope.read(context).ubicaciones;
+      if (ubicaciones.isNotEmpty) _marcarUbicacion(ubicaciones.first);
     }
+  }
+
+  /// Marca una ubicación guardada para el delivery (null = otra dirección).
+  void _marcarUbicacion(Ubicacion? u) {
+    _ubicacionId = u?.id;
+    _lat = u?.lat;
+    _lng = u?.lng;
+    _direccion.text = u == null
+        ? ''
+        : (u.direccion.trim().isEmpty
+            ? u.nombre
+            : '${u.nombre} · ${u.direccion.trim()}');
   }
 
   @override
@@ -49,6 +76,7 @@ class _CartDialogState extends State<CartDialog> {
     _telefono.dispose();
     _direccion.dispose();
     _notas.dispose();
+    _pagaCon.dispose();
     super.dispose();
   }
 
@@ -78,6 +106,9 @@ class _CartDialogState extends State<CartDialog> {
       return;
     }
     if (!_formKey.currentState!.validate()) return;
+    final pagaCon = _pagoMetodo == 'efectivo'
+        ? int.tryParse(_pagaCon.text.trim())
+        : null;
     setState(() {
       _enviando = true;
       _error = null;
@@ -91,6 +122,11 @@ class _CartDialogState extends State<CartDialog> {
         metodo: _metodo,
         direccion: _metodo == 'delivery' ? _direccion.text : null,
         notas: _notas.text,
+        pagoMetodo: _pagoMetodo,
+        pagaCon: pagaCon,
+        lat: _metodo == 'delivery' ? _lat : null,
+        lng: _metodo == 'delivery' ? _lng : null,
+        recojoHora: _metodo == 'recojo' ? horaRecojo(_recojoMin) : null,
       );
       state.clearCart();
       await state.setActiveOrder(pedido);
@@ -110,8 +146,13 @@ class _CartDialogState extends State<CartDialog> {
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
     final negocio = state.menu?.negocio;
-    final items = state.cart.entries.toList();
-    final total = state.cartTotal;
+    final items = state.carrito.toList();
+    final subtotal = state.cartTotal;
+    final envio = _metodo == 'delivery'
+        ? calcularEnvio(negocio, lat: _lat, lng: _lng)
+        : 0;
+    final total = subtotal + envio;
+    final catalogo = state.menu?.negocio.aditamentos ?? const [];
 
     return ModalShell(
       title: 'Tu pedido',
@@ -256,9 +297,12 @@ class _CartDialogState extends State<CartDialog> {
                     ),
                     const SizedBox(height: 12),
                   ],
-                  ...items.map((e) {
-                    final p = state.productById(e.key);
+                  ...items.map((l) {
+                    final p = state.productById(l.productoId);
                     if (p == null) return const SizedBox.shrink();
+                    final precio = state.precioLinea(l);
+                    final detalle = resumenLinea(l, catalogo,
+                        slice: p.categoria == 'slice');
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 10),
                       child: Row(
@@ -277,8 +321,11 @@ class _CartDialogState extends State<CartDialog> {
                                     style: const TextStyle(
                                         fontWeight: FontWeight.w800,
                                         color: Brand.texto)),
+                                Text(detalle,
+                                    style: const TextStyle(
+                                        color: Brand.textoSuave, fontSize: 11.5)),
                                 Text(
-                                  '${formatBs(p.precio)} c/u · ${formatBs(p.precio * e.value)}',
+                                  '${formatBs(precio)} c/u · ${formatBs(precio * l.cantidad)}',
                                   style: const TextStyle(
                                       color: Brand.textoSuave, fontSize: 13),
                                 ),
@@ -286,9 +333,11 @@ class _CartDialogState extends State<CartDialog> {
                             ),
                           ),
                           QtyStepper(
-                            value: e.value,
-                            onMinus: () => state.setQty(p.id, e.value - 1),
-                            onPlus: () => state.setQty(p.id, e.value + 1),
+                            value: l.cantidad,
+                            onMinus: () => state.cambiarCantidadLinea(
+                                l.clave, l.cantidad - 1),
+                            onPlus: () => state.cambiarCantidadLinea(
+                                l.clave, l.cantidad + 1),
                           ),
                         ],
                       ),
@@ -359,49 +408,61 @@ class _CartDialogState extends State<CartDialog> {
                     },
                   ),
                   if (_metodo == 'delivery') ...[
-                    const SizedBox(height: 10),
-                    TextFormField(
-                      controller: _direccion,
-                      textInputAction: TextInputAction.next,
-                      decoration: InputDecoration(
-                        labelText: 'Dirección de entrega',
-                        hintText: 'Calle, número, zona o referencia',
-                        prefixIcon: const Icon(Icons.location_on_rounded,
-                            color: Brand.rojo),
-                        helperText: negocio != null
-                            ? 'Local: ${negocio.direccion}'
-                            : null,
-                      ),
-                      validator: (v) => (v == null || v.trim().length < 4)
-                          ? 'Escribe tu dirección para el delivery.'
-                          : null,
+                    const SizedBox(height: 12),
+                    const Text('¿A dónde te lo llevamos?',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w800, color: Brand.texto)),
+                    const SizedBox(height: 8),
+                    SelectorEntrega(
+                      ubicaciones: state.ubicaciones,
+                      ubicacionId: _ubicacionId,
+                      direccion: _direccion,
+                      onElegir: (u) => setState(() => _marcarUbicacion(u)),
                     ),
-                  ] else if (negocio != null) ...[
-                    const SizedBox(height: 10),
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: Brand.verdeOscuro.withValues(alpha: 0.08),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                            color: Brand.verdeOscuro.withValues(alpha: 0.25)),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.location_on_rounded,
-                              color: Brand.verdeOscuro, size: 20),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'Recoges en: ${negocio.direccion}',
-                              style: const TextStyle(
-                                  color: Brand.texto,
-                                  fontWeight: FontWeight.w600),
+                    if (negocio != null) ...[
+                      const SizedBox(height: 6),
+                      Text('Local: ${negocio.direccion}',
+                          style: const TextStyle(
+                              color: Brand.textoSuave, fontSize: 12.5)),
+                    ],
+                  ] else ...[
+                    const SizedBox(height: 12),
+                    const Text('¿Para cuándo lo recoges?',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w800, color: Brand.texto)),
+                    const SizedBox(height: 8),
+                    ChipsRecojo(
+                      seleccion: _recojoMin,
+                      onCambio: (v) => setState(() => _recojoMin = v),
+                    ),
+                    if (negocio != null) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Brand.verdeOscuro.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                              color:
+                                  Brand.verdeOscuro.withValues(alpha: 0.25)),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.location_on_rounded,
+                                color: Brand.verdeOscuro, size: 20),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Recoges en: ${negocio.direccion}',
+                                style: const TextStyle(
+                                    color: Brand.texto,
+                                    fontWeight: FontWeight.w600),
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                   const SizedBox(height: 10),
                   TextFormField(
@@ -414,10 +475,19 @@ class _CartDialogState extends State<CartDialog> {
                           color: Brand.amarillo),
                     ),
                   ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'El pago es con QR. Al confirmar el pedido te mostramos el QR y subes tu comprobante.',
-                    style: TextStyle(color: Brand.textoSuave, fontSize: 12.5),
+                  const SizedBox(height: 14),
+                  SelectorPago(
+                    metodo: _pagoMetodo,
+                    onMetodo: (m) => setState(() => _pagoMetodo = m),
+                    pagaCon: _pagaCon,
+                    total: total,
+                    moneda: negocio?.moneda ?? 'Bs',
+                  ),
+                  const SizedBox(height: 14),
+                  ResumenCostos(
+                    subtotal: subtotal,
+                    envio: envio,
+                    moneda: negocio?.moneda ?? 'Bs',
                   ),
                 ],
               ),
@@ -516,7 +586,7 @@ class _PayDialogState extends State<PayDialog> {
   void initState() {
     super.initState();
     _pedido = widget.pedido;
-    _cargarQr();
+    if (!_pedido.esEfectivo) _cargarQr();
     _timer = SafeTimer(const Duration(seconds: 7), _refrescar);
   }
 
@@ -626,13 +696,16 @@ class _PayDialogState extends State<PayDialog> {
     final confirmado = pago == 'confirmado';
     final enRevision = pago == 'en_revision';
     final rechazado = pago == 'rechazado';
+    final efectivo = _pedido.esEfectivo;
+    final cancelado = _pedido.estado == 'cancelado';
+    final moneda = negocio?.moneda ?? 'Bs';
 
     return ModalShell(
-      title: 'Pagar con QR',
-      icon: Icons.qr_code_2_rounded,
-      iconColor: Brand.azul,
+      title: efectivo ? 'Pago en efectivo' : 'Pagar con QR',
+      icon: efectivo ? Icons.payments_rounded : Icons.qr_code_2_rounded,
+      iconColor: efectivo ? Brand.verdeOscuro : Brand.azul,
       maxWidth: 520,
-      footer: confirmado
+      footer: confirmado || efectivo
           ? Row(
               children: [
                 Expanded(
@@ -720,7 +793,15 @@ class _PayDialogState extends State<PayDialog> {
           ),
           const SizedBox(height: 12),
 
-          if (confirmado)
+          if (efectivo && cancelado)
+            _Banner(
+              color: Brand.rojo,
+              icon: Icons.cancel_rounded,
+              title: 'Pedido cancelado',
+              message:
+                  'El local canceló este pedido. Si tienes dudas, escríbenos por WhatsApp.',
+            )
+          else if (confirmado)
             _Banner(
               color: Brand.verdeOscuro,
               icon: Icons.verified_rounded,
@@ -731,7 +812,9 @@ class _PayDialogState extends State<PayDialog> {
                       ? 'Tu pedido está listo para recoger.'
                       : _pedido.estado == 'entregado'
                           ? 'Pedido entregado. ¡Buen provecho!'
-                          : 'El local ya confirmó tu pago y prepara tu pedido.',
+                          : efectivo
+                              ? 'El local ya recibió tu pago en efectivo.'
+                              : 'El local ya confirmó tu pago y prepara tu pedido.',
             )
           else if (enRevision)
             _Banner(
@@ -749,6 +832,23 @@ class _PayDialogState extends State<PayDialog> {
               message:
                   'El local no pudo confirmar tu comprobante. Sube una foto nueva o consulta por WhatsApp.',
             )
+          else if (efectivo)
+            _Banner(
+              color: Brand.verdeOscuro,
+              icon: Icons.payments_rounded,
+              title: _pedido.pagaCon == null
+                  ? 'Paga en efectivo el monto exacto'
+                  : 'Paga en efectivo con ${formatBs(_pedido.pagaCon!, moneda)}',
+              message: [
+                _pedido.metodo == 'delivery'
+                    ? 'Paga ${formatBs(_pedido.total, moneda)} al motociclista cuando recibas tu pedido.'
+                    : 'Paga ${formatBs(_pedido.total, moneda)} cuando recojas tu pedido en el local.',
+                if (_pedido.cambio != null)
+                  'Tu cambio: ${formatBs(_pedido.cambio!, moneda)}.',
+                if (_pedido.estado == 'por_confirmar')
+                  'El local revisará tu pedido y te avisará.',
+              ].join(' '),
+            )
           else
             _Banner(
               color: Brand.amarillo,
@@ -759,7 +859,7 @@ class _PayDialogState extends State<PayDialog> {
             ),
 
           // QR
-          if (!confirmado && !enRevision) ...[
+          if (!efectivo && !confirmado && !enRevision) ...[
             const SizedBox(height: 12),
             if (_cargandoQr)
               const LoadingBox(label: 'Cargando QR...')
@@ -924,7 +1024,7 @@ class _PayDialogState extends State<PayDialog> {
             ],
           ],
 
-          if (enRevision || confirmado) ...[
+          if (enRevision || confirmado || efectivo) ...[
             const SizedBox(height: 12),
             TextButton.icon(
               onPressed: _refrescar,
@@ -1314,9 +1414,13 @@ class _TrackDialogState extends State<TrackDialog> {
   }
 
   List<Widget> _contenido(Pedido p, String moneda) {
-    final pasos = p.metodo == 'delivery'
-        ? ['esperando_pago', 'pago_en_revision', 'confirmado', 'en_preparacion', 'en_camino', 'entregado']
-        : ['esperando_pago', 'pago_en_revision', 'confirmado', 'en_preparacion', 'listo_recojo', 'entregado'];
+    final pasos = p.esEfectivo
+        ? (p.metodo == 'delivery'
+            ? ['por_confirmar', 'confirmado', 'en_preparacion', 'en_camino', 'entregado']
+            : ['por_confirmar', 'confirmado', 'en_preparacion', 'listo_recojo', 'entregado'])
+        : (p.metodo == 'delivery'
+            ? ['esperando_pago', 'pago_en_revision', 'confirmado', 'en_preparacion', 'en_camino', 'entregado']
+            : ['esperando_pago', 'pago_en_revision', 'confirmado', 'en_preparacion', 'listo_recojo', 'entregado']);
     final cancelado = p.estado == 'cancelado';
     final idx = pasos.indexOf(p.estado);
 
@@ -1368,6 +1472,37 @@ class _TrackDialogState extends State<TrackDialog> {
               label: 'Total',
               value: formatBs(p.total, moneda),
             ),
+            if (p.envio > 0) ...[
+              const SizedBox(height: 6),
+              InfoRow(
+                icon: Icons.delivery_dining_rounded,
+                color: Brand.naranja,
+                label: 'Envío',
+                value: formatBs(p.envio, moneda),
+              ),
+            ],
+            if (p.recojoHora != null && p.recojoHora!.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              InfoRow(
+                icon: Icons.schedule_rounded,
+                color: Brand.azul,
+                label: 'Recojo',
+                value: 'Para las ${p.recojoHora}',
+              ),
+            ],
+            const SizedBox(height: 6),
+            InfoRow(
+              icon: p.esEfectivo
+                  ? Icons.payments_rounded
+                  : Icons.qr_code_2_rounded,
+              color: p.esEfectivo ? Brand.verdeOscuro : Brand.azul,
+              label: 'Pago',
+              value: p.esEfectivo
+                  ? (p.pagaCon == null
+                      ? 'Efectivo (monto exacto)'
+                      : 'Efectivo · pagas con ${formatBs(p.pagaCon!, moneda)}${p.cambio != null ? ' · cambio ${formatBs(p.cambio!, moneda)}' : ''}')
+                  : 'QR',
+            ),
             const SizedBox(height: 6),
             InfoRow(
               icon: Icons.verified_user_rounded,
@@ -1393,8 +1528,17 @@ class _TrackDialogState extends State<TrackDialog> {
                               fontWeight: FontWeight.w800,
                               color: Brand.rojo)),
                       Expanded(
-                        child: Text(it.nombre,
-                            style: const TextStyle(color: Brand.texto)),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(it.nombre,
+                                style: const TextStyle(color: Brand.texto)),
+                            if (it.detalle.isNotEmpty)
+                              Text(it.detalle,
+                                  style: const TextStyle(
+                                      color: Brand.textoSuave, fontSize: 11.5)),
+                          ],
+                        ),
                       ),
                       Text(formatBs(it.subtotal, moneda),
                           style: const TextStyle(
@@ -1498,10 +1642,14 @@ class _TrackDialogState extends State<TrackDialog> {
         const SizedBox(height: 12),
         FilledButton.icon(
           onPressed: () => Navigator.of(context).pop('pay'),
-          icon: const Icon(Icons.qr_code_2_rounded),
-          label: Text(p.pagoEstado == 'en_revision'
-              ? 'Ver estado del pago'
-              : 'Pagar con QR'),
+          icon: Icon(p.esEfectivo
+              ? Icons.payments_rounded
+              : Icons.qr_code_2_rounded),
+          label: Text(p.esEfectivo
+              ? 'Ver pago en efectivo'
+              : (p.pagoEstado == 'en_revision'
+                  ? 'Ver estado del pago'
+                  : 'Pagar con QR')),
         ),
       ],
     ];

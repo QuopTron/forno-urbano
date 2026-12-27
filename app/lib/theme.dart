@@ -1,20 +1,28 @@
 import 'package:flutter/material.dart';
 
+/// Paleta de la marca: los colores del logo (negro sobre blanco).
 class Brand {
-  static const rojo = Color(0xFFC62828);
-  static const rojoOscuro = Color(0xFF8E1B1B);
-  static const amarillo = Color(0xFFF6A609);
-  static const crema = Color(0xFFFFF6EC);
-  static const crema2 = Color(0xFFFBEADB);
-  static const carbon = Color(0xFF1F1412);
-  static const verde = Color(0xFF25D366);
-  static const verdeOscuro = Color(0xFF128C4A);
-  static const azul = Color(0xFF2563EB);
-  static const naranja = Color(0xFFF97316);
-  static const morado = Color(0xFF7C3AED);
-  static const texto = Color(0xFF2B1D1A);
-  static const textoSuave = Color(0xFF7A625C);
-  static const borde = Color(0xFFEEDCCB);
+  static const rojo = Color(0xFF141414);
+  static const rojoOscuro = Color(0xFF000000);
+  static const amarillo = Color(0xFF4A4A4A);
+  static const crema = Color(0xFFFFFFFF);
+  static const crema2 = Color(0xFFF2F2F2);
+  static const carbon = Color(0xFF111111);
+  static const verde = Color(0xFF2B2B2B);
+  static const verdeOscuro = Color(0xFF444444);
+  static const azul = Color(0xFF4F4F4F);
+  static const naranja = Color(0xFF6E6E6E);
+  static const morado = Color(0xFF303030);
+  static const texto = Color(0xFF111111);
+  static const textoSuave = Color(0xFF666666);
+  static const borde = Color(0xFFE2E2E2);
+  static const mostaza = Color(0xFFB3B3B3);
+  static const mostazaOscuro = Color(0xFF111111);
+  static const mostazaSuave = Color(0xFFF1F1F1);
+
+  // Fondo del horno (solo decoración del inicio y el pie), en blanco y negro.
+  static const horno = Color(0xFF111111);
+  static const horno2 = Color(0xFF1A1A1A);
 }
 
 ThemeData buildTheme() {
@@ -24,6 +32,12 @@ ThemeData buildTheme() {
     secondary: Brand.amarillo,
     surface: Brand.crema,
     brightness: Brightness.light,
+  ).copyWith(
+    secondaryContainer: const Color(0xFFEDEDED),
+    onSecondaryContainer: Brand.texto,
+    tertiary: Brand.amarillo,
+    tertiaryContainer: const Color(0xFFE5E5E5),
+    onTertiaryContainer: Brand.texto,
   );
   return ThemeData(
     useMaterial3: true,
@@ -38,7 +52,7 @@ ThemeData buildTheme() {
     cardTheme: CardThemeData(
       color: Colors.white,
       elevation: 2,
-      shadowColor: const Color(0x33C62828),
+      shadowColor: const Color(0x22000000),
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(22),
@@ -183,6 +197,8 @@ Color estadoColor(String estado) {
       return Brand.naranja;
     case 'pago_en_revision':
       return Brand.azul;
+    case 'por_confirmar':
+      return Brand.azul;
     case 'confirmado':
       return Brand.morado;
     case 'en_preparacion':
@@ -206,6 +222,8 @@ IconData estadoIcon(String estado) {
       return Icons.qr_code_2_rounded;
     case 'pago_en_revision':
       return Icons.fact_check_rounded;
+    case 'por_confirmar':
+      return Icons.pending_actions_rounded;
     case 'confirmado':
       return Icons.verified_rounded;
     case 'en_preparacion':

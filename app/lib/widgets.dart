@@ -281,6 +281,46 @@ class QtyStepper extends StatelessWidget {
       );
 }
 
+/// Logo circular de la empresa (blanco y negro).
+class BrandLogo extends StatelessWidget {
+  final double size;
+  const BrandLogo({super.key, this.size = 44});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.14),
+            blurRadius: 8,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: ClipOval(
+        child: Image.asset(
+          'assets/logo.png',
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          semanticLabel: 'Logo de Forno Urbano',
+          errorBuilder: (_, __, ___) => BrandIcon(
+            Icons.local_pizza_rounded,
+            color: Brand.rojo,
+            size: size * 0.5,
+            padding: size * 0.24,
+            filled: true,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class ProductImage extends StatelessWidget {
   final String assetPath;
   final double? width;

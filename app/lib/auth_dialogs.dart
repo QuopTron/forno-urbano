@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'api.dart';
 import 'app_state.dart';
+import 'mis_reportes_dialog.dart';
+import 'reportar_error_dialog.dart';
 import 'theme.dart';
+import 'ubicaciones_dialog.dart';
 import 'utils.dart';
 import 'widgets.dart';
 
@@ -20,7 +23,7 @@ class AuthDialog extends StatefulWidget {
 class _AuthDialogState extends State<AuthDialog> {
   final _nombre = TextEditingController();
   final _telefono = TextEditingController();
-  final _usuario = TextEditingController();
+  final _correo = TextEditingController();
   final _pass = TextEditingController();
   late bool _registro;
   bool _verPass = false;
@@ -37,41 +40,36 @@ class _AuthDialogState extends State<AuthDialog> {
   void dispose() {
     _nombre.dispose();
     _telefono.dispose();
-    _usuario.dispose();
+    _correo.dispose();
     _pass.dispose();
     super.dispose();
   }
 
   Future<void> _enviar() async {
     final state = AppScope.read(context);
-    final usuario = _usuario.text.trim().toLowerCase();
+    final correo = _correo.text.trim().toLowerCase();
     final pass = _pass.text;
     if (_registro) {
       if (_nombre.text.trim().length < 2) {
         setState(() => _error = 'Escribe tu nombre.');
         return;
       }
-      if (usuario.length < 3 ||
-          usuario.length > 24 ||
-          !RegExp(r'^[a-z0-9._]+$').hasMatch(usuario)) {
-        setState(() =>
-            _error = 'El usuario debe tener de 3 a 24 letras o números, sin espacios.');
+      if (!correo.contains('@') || !correo.split('@').last.contains('.')) {
+        setState(() => _error = 'Escribe un correo válido.');
+        return;
+      }
+      final digitos = _telefono.text.replaceAll(RegExp(r'\D'), '');
+      if (digitos.length < 6) {
+        setState(() => _error = 'Escribe tu teléfono / WhatsApp.');
         return;
       }
       if (pass.length < 4) {
         setState(() => _error = 'La contraseña debe tener al menos 4 caracteres.');
         return;
       }
-      final digitos = _telefono.text.replaceAll(RegExp(r'\D'), '');
-      if (_telefono.text.trim().isNotEmpty && digitos.length < 6) {
-        setState(() => _error = 'Escribe un teléfono válido.');
-        return;
-      }
-    } else {
-      if (usuario.isEmpty || pass.isEmpty) {
-        setState(() => _error = 'Escribe tu usuario y contraseña.');
-        return;
-      }
+    } else if (correo.isEmpty || pass.isEmpty) {
+      setState(() => _error = 'Escribe tu correo o usuario y tu contraseña.');
+      return;
     }
     setState(() {
       _enviando = true;
@@ -81,12 +79,19 @@ class _AuthDialogState extends State<AuthDialog> {
       if (_registro) {
         await state.register(
           nombre: _nombre.text.trim(),
-          usuario: usuario,
-          password: pass,
+          email: correo,
           telefono: _telefono.text.trim(),
+          password: pass,
         );
+        // Si es su primera vez, se le ofrece marcar su primera ubicación.
+        if (mounted && state.ubicaciones.isEmpty) {
+          await showDialog<void>(
+            context: context,
+            builder: (_) => const UbicacionesDialog(),
+          );
+        }
       } else {
-        await state.login(usuario, pass);
+        await state.login(correo, pass);
       }
       if (mounted) Navigator.of(context).pop(true);
     } on ApiException catch (e) {
@@ -167,7 +172,7 @@ class _AuthDialogState extends State<AuthDialog> {
                   FilteringTextInputFormatter.allow(RegExp(r'[0-9 +]')),
                 ],
                 decoration: const InputDecoration(
-                  labelText: 'Teléfono / WhatsApp (opcional)',
+                  labelText: 'Teléfono / WhatsApp',
                   prefixIcon:
                       Icon(Icons.phone_rounded, color: Brand.verdeOscuro),
                 ),
@@ -175,15 +180,17 @@ class _AuthDialogState extends State<AuthDialog> {
               const SizedBox(height: 10),
             ],
             TextField(
-              controller: _usuario,
+              controller: _correo,
               autofocus: !_registro,
+              keyboardType: TextInputType.emailAddress,
               textInputAction: TextInputAction.next,
-              decoration: const InputDecoration(
-                labelText: 'Usuario',
-                hintText: 'Ej: maria',
+              decoration: InputDecoration(
+                labelText: _registro ? 'Correo electrónico' : 'Correo o usuario',
                 prefixIcon:
-                    Icon(Icons.alternate_email_rounded, color: Brand.morado),
-                helperText: 'De 3 a 24 letras o números, sin espacios.',
+                    const Icon(Icons.alternate_email_rounded, color: Brand.morado),
+                helperText: _registro
+                    ? 'Con este correo inicias sesión y recuperas tu cuenta.'
+                    : null,
               ),
             ),
             const SizedBox(height: 10),
@@ -313,6 +320,7 @@ class AccountDialog extends StatefulWidget {
 class _AccountDialogState extends State<AccountDialog> {
   final _nombre = TextEditingController();
   final _telefono = TextEditingController();
+  final _correo = TextEditingController();
   final _pass = TextEditingController();
   bool _inicializado = false;
   bool _verPass = false;
@@ -327,6 +335,7 @@ class _AccountDialogState extends State<AccountDialog> {
       final u = AppScope.read(context).user;
       _nombre.text = u?.nombre ?? '';
       _telefono.text = u?.telefono ?? '';
+      _correo.text = u?.email ?? '';
     }
   }
 
@@ -334,6 +343,7 @@ class _AccountDialogState extends State<AccountDialog> {
   void dispose() {
     _nombre.dispose();
     _telefono.dispose();
+    _correo.dispose();
     _pass.dispose();
     super.dispose();
   }
@@ -342,6 +352,12 @@ class _AccountDialogState extends State<AccountDialog> {
     final state = AppScope.read(context);
     if (_nombre.text.trim().length < 2) {
       setState(() => _error = 'Escribe tu nombre.');
+      return;
+    }
+    final correo = _correo.text.trim().toLowerCase();
+    if (correo.isNotEmpty &&
+        (!correo.contains('@') || !correo.split('@').last.contains('.'))) {
+      setState(() => _error = 'Escribe un correo válido.');
       return;
     }
     if (_pass.text.isNotEmpty && _pass.text.length < 4) {
@@ -355,6 +371,7 @@ class _AccountDialogState extends State<AccountDialog> {
     try {
       await state.updateProfile(
         nombre: _nombre.text.trim(),
+        email: correo.isEmpty ? null : correo,
         telefono: _telefono.text.trim(),
         password: _pass.text.isEmpty ? null : _pass.text,
       );
@@ -452,7 +469,12 @@ class _AccountDialogState extends State<AccountDialog> {
                           style: const TextStyle(
                               fontWeight: FontWeight.w800,
                               color: Brand.texto)),
-                      Text('@${u?.usuario ?? ''} · Cliente',
+                      Text(
+                          (u?.email?.isNotEmpty ?? false)
+                              ? '${u!.email} · Cliente'
+                              : '@${u?.usuario ?? ''} · Cliente',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                               color: Brand.textoSuave, fontSize: 12.5)),
                     ],
@@ -484,6 +506,15 @@ class _AccountDialogState extends State<AccountDialog> {
           ),
           const SizedBox(height: 10),
           TextField(
+            controller: _correo,
+            keyboardType: TextInputType.emailAddress,
+            decoration: const InputDecoration(
+              labelText: 'Correo electrónico',
+              prefixIcon: Icon(Icons.alternate_email_rounded, color: Brand.morado),
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
             controller: _pass,
             obscureText: !_verPass,
             decoration: InputDecoration(
@@ -506,6 +537,15 @@ class _AccountDialogState extends State<AccountDialog> {
           ],
           const SizedBox(height: 12),
           OutlinedButton.icon(
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (_) => const UbicacionesDialog(),
+            ),
+            icon: const Icon(Icons.location_on_rounded, color: Brand.verdeOscuro),
+            label: const Text('Mis ubicaciones'),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
             onPressed: () => Navigator.of(context).pop('orders'),
             icon: const Icon(Icons.receipt_long_rounded, color: Brand.amarillo),
             label: const Text('Ver mis pedidos'),
@@ -519,6 +559,20 @@ class _AccountDialogState extends State<AccountDialog> {
               label: const Text('Abrir panel del local'),
             ),
           ],
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: () => abrirMisReportes(context),
+            icon: const Icon(Icons.assignment_turned_in_outlined,
+                color: Brand.textoSuave),
+            label: const Text('Mis reportes'),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: () => abrirReportarError(context, 'Mi cuenta'),
+            icon: const Icon(Icons.bug_report_outlined,
+                color: Brand.textoSuave),
+            label: const Text('Reportar un error'),
+          ),
         ],
       ),
     );

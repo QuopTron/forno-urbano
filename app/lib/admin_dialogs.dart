@@ -4,7 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'api.dart';
 import 'app_state.dart';
+import 'asignar_moto.dart';
+import 'cabecera_horno.dart';
+import 'cocina_reglas.dart';
+import 'cocina_tab.dart';
+import 'gestion_tab.dart';
 import 'models.dart';
+import 'negocio_tab.dart';
+import 'reportar_error_dialog.dart';
 import 'theme.dart';
 import 'utils.dart';
 import 'widgets.dart';
@@ -147,6 +154,11 @@ class _AdminDialogState extends State<AdminDialog> {
         icon: Icons.receipt_long_rounded,
         color: Brand.rojo
       ));
+      tabs.add((
+        label: 'Cocina',
+        icon: Icons.local_fire_department_rounded,
+        color: Brand.amarillo
+      ));
     }
     if (state.can('productos.gestionar')) {
       tabs.add((
@@ -163,6 +175,16 @@ class _AdminDialogState extends State<AdminDialog> {
       ));
     }
     if (state.isOwner) {
+      tabs.add((
+        label: 'Negocio',
+        icon: Icons.storefront_rounded,
+        color: Brand.verdeOscuro
+      ));
+      tabs.add((
+        label: 'Gestión',
+        icon: Icons.insights_rounded,
+        color: Brand.azul
+      ));
       tabs.add((
         label: 'Usuarios',
         icon: Icons.group_rounded,
@@ -207,10 +229,12 @@ class _AdminDialogState extends State<AdminDialog> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
+            CabeceraHorno(
+              alto: 112,
+              child: Row(
               children: [
                 const BrandIcon(Icons.admin_panel_settings_rounded,
-                    color: Brand.rojo, size: 24),
+                    color: Colors.white, size: 24),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
@@ -220,14 +244,21 @@ class _AdminDialogState extends State<AdminDialog> {
                           style: TextStyle(
                               fontSize: 19,
                               fontWeight: FontWeight.w900,
-                              color: Brand.texto)),
+                              color: Colors.white)),
                       Text(
                         '${state.user?.nombre ?? ''} · ${state.isOwner ? 'Acceso total' : 'Empleado'}',
                         style: const TextStyle(
-                            color: Brand.textoSuave, fontSize: 12.5),
+                            color: Colors.white70, fontSize: 12.5),
                       ),
                     ],
                   ),
+                ),
+                IconButton(
+                  tooltip: 'Reportar un error',
+                  onPressed: () =>
+                      abrirReportarError(context, 'Panel del local'),
+                  icon: const Icon(Icons.bug_report_outlined,
+                      color: Colors.white70),
                 ),
                 IconButton(
                   tooltip: 'Cerrar sesión',
@@ -244,14 +275,15 @@ class _AdminDialogState extends State<AdminDialog> {
                       if (context.mounted) Navigator.of(context).pop();
                     }
                   },
-                  icon: const Icon(Icons.logout_rounded, color: Brand.rojo),
+                  icon: const Icon(Icons.logout_rounded, color: Colors.white70),
                 ),
                 IconButton(
                   tooltip: 'Cerrar',
                   onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(Icons.close_rounded, color: Brand.textoSuave),
+                  icon: const Icon(Icons.close_rounded, color: Colors.white70),
                 ),
               ],
+              ),
             ),
             const SizedBox(height: 10),
             // Pestañas
@@ -304,11 +336,15 @@ class _AdminDialogState extends State<AdminDialog> {
             const Divider(height: 1),
             const SizedBox(height: 10),
             SizedBox(
-              height: (screen.height * 0.92) - 150,
+              // La cabecera con el horno ocupa más que la fila anterior.
+              height: (screen.height * 0.92) - 214,
               child: switch (tabs[tab].label) {
                 'Pedidos' => _OrdersTab(key: const ValueKey('orders')),
+                'Cocina' => const CocinaTab(key: ValueKey('cocina')),
                 'Productos' => _ProductsTab(key: const ValueKey('products')),
                 'QR y pago' => _QrTab(key: const ValueKey('qr')),
+                'Negocio' => const NegocioTab(key: ValueKey('negocio')),
+                'Gestión' => const GestionTab(key: ValueKey('gestion')),
                 _ => _UsersTab(key: const ValueKey('users')),
               },
             ),
@@ -334,6 +370,8 @@ class _OrdersTabState extends State<_OrdersTab> {
   bool _cargando = true;
   String? _error;
   String _filtro = 'todos';
+  List<({int id, String nombre, String telefono})> _motos = const [];
+  bool _motosCargadas = false;
   SafeTimer? _timer;
 
   @override
@@ -367,6 +405,7 @@ class _OrdersTabState extends State<_OrdersTab> {
         _cargando = false;
         _error = null;
       });
+      _cargarMotos();
     } on ApiException catch (e) {
       if (!mounted) return;
       if (!silencio || _orders == null) {
@@ -382,9 +421,49 @@ class _OrdersTabState extends State<_OrdersTab> {
     }
   }
 
+  /// Trae los motociclistas activos una vez para poder asignar pedidos.
+  Future<void> _cargarMotos() async {
+    if (_motosCargadas) return;
+    final state = AppScope.read(context);
+    final token = state.token;
+    if (token == null || !state.can('pedidos.gestionar')) return;
+    _motosCargadas = true;
+    try {
+      final lista = await Api.adminMotos(token);
+      if (mounted) setState(() => _motos = lista);
+    } catch (_) {
+      _motosCargadas = false;
+    }
+  }
+
+  /// Asigna o quita el motociclista de un pedido de delivery.
+  Future<void> _asignarMoto(Pedido p, int? motoId) async {
+    final token = AppScope.read(context).token;
+    if (token == null) return;
+    try {
+      final updated = await Api.patchOrder(token, p.codigo,
+          motoId: motoId, quitarMoto: motoId == null);
+      if (!mounted) return;
+      setState(() {
+        _orders = _orders
+            ?.map((o) => o.codigo == updated.codigo ? updated : o)
+            .toList();
+      });
+      if (mounted) {
+        showToast(
+            context,
+            motoId == null
+                ? 'Motociclista quitado.'
+                : 'Pedido asignado al motociclista.');
+      }
+    } on ApiException catch (e) {
+      if (mounted) showToast(context, e.message, error: true);
+    }
+  }
+
   List<({String value, String label, Color color})> get _filtros => const [
         (value: 'todos', label: 'Todos', color: Brand.texto),
-        (value: 'por_confirmar', label: 'Por confirmar pago', color: Brand.azul),
+        (value: 'por_confirmar', label: 'Por confirmar', color: Brand.azul),
         (value: 'confirmado', label: 'Confirmados', color: Brand.morado),
         (value: 'en_preparacion', label: 'En preparación', color: Brand.amarillo),
         (value: 'en_camino', label: 'En camino', color: Brand.azul),
@@ -398,7 +477,9 @@ class _OrdersTabState extends State<_OrdersTab> {
       case 'todos':
         return true;
       case 'por_confirmar':
-        return p.pagoEstado == 'en_revision' || p.estado == 'esperando_pago';
+        return p.pagoEstado == 'en_revision' ||
+            p.estado == 'esperando_pago' ||
+            p.estado == 'por_confirmar';
       default:
         return p.estado == _filtro;
     }
@@ -425,13 +506,35 @@ class _OrdersTabState extends State<_OrdersTab> {
   Future<void> _confirmarPago(Pedido p, bool aceptar) async {
     final token = AppScope.read(context).token;
     if (token == null) return;
+    // En efectivo: aceptar el pedido o marcar el dinero como recibido.
+    final esEfectivo = p.esEfectivo;
+    final porConfirmar = esEfectivo && p.estado == 'por_confirmar';
+    final conCuanto = p.pagaCon == null
+        ? 'el monto exacto'
+        : 'con ${formatBs(p.pagaCon!)}';
     final ok = await confirmDialog(
       context,
-      title: aceptar ? '¿Aceptar el pago?' : '¿Rechazar el pago?',
+      title: aceptar
+          ? (porConfirmar
+              ? '¿Aceptar el pedido?'
+              : (esEfectivo ? '¿Recibiste el efectivo?' : '¿Aceptar el pago?'))
+          : (porConfirmar || esEfectivo
+              ? '¿Rechazar el pedido?'
+              : '¿Rechazar el pago?'),
       message: aceptar
-          ? 'El pedido ${p.codigo} pasará a confirmado y se preparará.'
-          : 'El pedido ${p.codigo} volverá a "esperando pago" para que el cliente suba otro comprobante.',
-      confirmLabel: aceptar ? 'Aceptar pago' : 'Rechazar pago',
+          ? (porConfirmar
+              ? 'El pedido ${p.codigo} pasará a confirmado. El cliente paga $conCuanto en efectivo al recibir.'
+              : (esEfectivo
+                  ? 'El pedido ${p.codigo} quedará con el pago en efectivo confirmado.'
+                  : 'El pedido ${p.codigo} pasará a confirmado y se preparará.'))
+          : (esEfectivo
+              ? 'El pedido ${p.codigo} se cancelará.'
+              : 'El pedido ${p.codigo} volverá a "esperando pago" para que el cliente suba otro comprobante.'),
+      confirmLabel: aceptar
+          ? (porConfirmar
+              ? 'Aceptar pedido'
+              : (esEfectivo ? 'Recibí el efectivo' : 'Aceptar pago'))
+          : 'Rechazar',
       danger: !aceptar,
       icon: aceptar ? Icons.verified_rounded : Icons.report_problem_rounded,
     );
@@ -446,7 +549,11 @@ class _OrdersTabState extends State<_OrdersTab> {
             .toList();
       });
       if (mounted) {
-        showToast(context, aceptar ? 'Pago aceptado.' : 'Pago rechazado.');
+        showToast(
+            context,
+            aceptar
+                ? (esEfectivo ? 'Pedido actualizado.' : 'Pago aceptado.')
+                : (esEfectivo ? 'Pedido cancelado.' : 'Pago rechazado.'));
       }
     } on ApiException catch (e) {
       if (mounted) showToast(context, e.message, error: true);
@@ -541,7 +648,9 @@ class _OrdersTabState extends State<_OrdersTab> {
     final todos = _orders ?? const <Pedido>[];
     final filtrados = todos.where(_pasaFiltro).toList();
     final porRevisar = todos
-        .where((p) => p.pagoEstado == 'en_revision' && p.estado != 'cancelado')
+        .where((p) =>
+            (p.pagoEstado == 'en_revision' || p.estado == 'por_confirmar') &&
+            p.estado != 'cancelado')
         .length;
 
     return Column(
@@ -560,7 +669,8 @@ class _OrdersTabState extends State<_OrdersTab> {
                         switch (f.value) {
                           case 'por_confirmar':
                             return p.pagoEstado == 'en_revision' ||
-                                p.estado == 'esperando_pago';
+                                p.estado == 'esperando_pago' ||
+                                p.estado == 'por_confirmar';
                           default:
                             return p.estado == f.value;
                         }
@@ -617,8 +727,8 @@ class _OrdersTabState extends State<_OrdersTab> {
                   Expanded(
                     child: Text(
                       porRevisar == 1
-                          ? 'Hay 1 comprobante esperando tu revisión.'
-                          : 'Hay $porRevisar comprobantes esperando tu revisión.',
+                          ? 'Hay 1 pedido esperando tu revisión.'
+                          : 'Hay $porRevisar pedidos esperando tu revisión.',
                       style: const TextStyle(
                           color: Brand.texto, fontWeight: FontWeight.w700),
                     ),
@@ -669,11 +779,13 @@ class _OrdersTabState extends State<_OrdersTab> {
                               moneda: moneda,
                               puedePagos: puedePagos,
                               puedeGestionar: puedeGestionar,
+                              motos: _motos,
                               onVerComprobante: _verComprobante,
                               onConfirmarPago: _confirmarPago,
                               onCambiarEstado: _cambiarEstado,
                               onEditar: _editarPedido,
                               onBorrar: _borrarPedido,
+                              onAsignarMoto: _asignarMoto,
                             ),
                           ),
                         ),
@@ -693,26 +805,36 @@ class _OrderCard extends StatelessWidget {
   final Future<void> Function(Pedido, String?) onCambiarEstado;
   final Future<void> Function(Pedido) onEditar;
   final Future<void> Function(Pedido) onBorrar;
+  final List<({int id, String nombre, String telefono})> motos;
+  final Future<void> Function(Pedido, int?) onAsignarMoto;
 
   const _OrderCard({
     required this.pedido,
     required this.moneda,
     required this.puedePagos,
     required this.puedeGestionar,
+    required this.motos,
     required this.onVerComprobante,
     required this.onConfirmarPago,
     required this.onCambiarEstado,
     required this.onEditar,
     required this.onBorrar,
+    required this.onAsignarMoto,
   });
 
   @override
   Widget build(BuildContext context) {
     final p = pedido;
     final enRevision = p.pagoEstado == 'en_revision';
+    final esEfectivo = p.esEfectivo;
+    final esperaEfectivo = esEfectivo && p.estado == 'por_confirmar';
     final mostrarPagoBotones = puedePagos &&
-        enRevision &&
-        p.tieneComprobante &&
+        ((enRevision && p.tieneComprobante) || esperaEfectivo) &&
+        p.estado != 'cancelado';
+    final puedeCobrar = puedePagos &&
+        esEfectivo &&
+        p.pagoEstado == 'pendiente' &&
+        p.estado != 'por_confirmar' &&
         p.estado != 'cancelado';
     return Container(
       padding: const EdgeInsets.all(14),
@@ -748,7 +870,7 @@ class _OrderCard extends StatelessWidget {
                             letterSpacing: 1,
                             color: Brand.texto)),
                     Text(
-                      '${formatFechaHora(p.creadoEn)} · ${p.metodo == 'delivery' ? 'Delivery' : 'Recojo'}',
+                      '${formatFechaHora(p.creadoEn)} · ${p.metodo == 'delivery' ? 'Delivery' : 'Recojo'} · ${esEfectivo ? 'Efectivo' : 'QR'}',
                       style: const TextStyle(
                           color: Brand.textoSuave, fontSize: 12),
                     ),
@@ -838,6 +960,41 @@ class _OrderCard extends StatelessWidget {
               ],
             ),
           ],
+          if (p.recojoHora != null && p.recojoHora!.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                const Icon(Icons.schedule_rounded,
+                    size: 16, color: Brand.azul),
+                const SizedBox(width: 4),
+                Text('Recojo para las ${p.recojoHora}',
+                    style: const TextStyle(color: Brand.texto)),
+              ],
+            ),
+          ],
+          if (p.envio > 0 || esEfectivo) ...[
+            const SizedBox(height: 4),
+            Text(
+              [
+                if (p.envio > 0) 'Envío: ${formatBs(p.envio, moneda)}',
+                if (esEfectivo && p.pagaCon != null)
+                  'Paga con ${formatBs(p.pagaCon!, moneda)}${p.cambio != null ? ' · Cambio ${formatBs(p.cambio!, moneda)}' : ''}'
+                else if (esEfectivo)
+                  'Efectivo: monto exacto',
+              ].join(' · '),
+              style: const TextStyle(color: Brand.textoSuave, fontSize: 12.5),
+            ),
+          ],
+          if (p.motoId != null &&
+              (p.estado == 'entregado' || p.estado == 'cancelado')) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Moto: ${motoNombre(p.motoId, motos)}'
+              '${p.motoEstado.isNotEmpty ? ' · ${textoMotoEstado(p.motoEstado)}' : ''}'
+              '${p.motoPrecio != null ? ' · Delivery ${formatBs(p.motoPrecio!, moneda)}' : ''}',
+              style: const TextStyle(color: Brand.textoSuave, fontSize: 12.5),
+            ),
+          ],
           const SizedBox(height: 8),
           Wrap(
             spacing: 6,
@@ -863,6 +1020,16 @@ class _OrderCard extends StatelessWidget {
             runSpacing: 8,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
+              if (puedeGestionar &&
+                  p.metodo == 'delivery' &&
+                  p.estado != 'cancelado' &&
+                  p.estado != 'entregado')
+                AsignarMoto(
+                  pedido: p,
+                  motos: motos,
+                  moneda: moneda,
+                  onCambiar: onAsignarMoto,
+                ),
               StatusBadge(
                 label: estadoLabels[p.estado] ?? p.estado,
                 color: estadoColor(p.estado),
@@ -891,7 +1058,7 @@ class _OrderCard extends StatelessWidget {
                   ),
                   onPressed: () => onConfirmarPago(p, true),
                   icon: const Icon(Icons.check_rounded, size: 18),
-                  label: const Text('Aceptar pago'),
+                  label: Text(esEfectivo ? 'Aceptar pedido' : 'Aceptar pago'),
                 ),
                 OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
@@ -907,6 +1074,19 @@ class _OrderCard extends StatelessWidget {
                   label: const Text('Rechazar'),
                 ),
               ],
+              if (puedeCobrar)
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Brand.verdeOscuro,
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 8),
+                    textStyle: const TextStyle(
+                        fontWeight: FontWeight.w800, fontSize: 13),
+                  ),
+                  onPressed: () => onConfirmarPago(p, true),
+                  icon: const Icon(Icons.payments_rounded, size: 18),
+                  label: const Text('Recibí el efectivo'),
+                ),
               if (puedeGestionar) ...[
                 OutlinedButton.icon(
                   onPressed: () => onEditar(p),
@@ -1820,17 +2000,23 @@ class _UsersTabState extends State<_UsersTab> {
                                         ? 'Dueño'
                                         : u.esCliente
                                             ? 'Cliente'
-                                            : 'Empleado',
+                                            : u.esMotociclista
+                                                ? 'Motociclista'
+                                                : 'Empleado',
                                     color: u.esDueno
                                         ? Brand.rojo
                                         : u.esCliente
                                             ? Brand.azul
-                                            : Brand.morado,
+                                            : u.esMotociclista
+                                                ? Brand.verdeOscuro
+                                                : Brand.morado,
                                     icon: u.esDueno
                                         ? Icons.star_rounded
                                         : u.esCliente
                                             ? Icons.person_rounded
-                                            : Icons.badge_rounded,
+                                            : u.esMotociclista
+                                                ? Icons.delivery_dining_rounded
+                                                : Icons.badge_rounded,
                                   ),
                                   if (!u.activo) ...[
                                     const SizedBox(width: 4),
@@ -1970,7 +2156,9 @@ class _UserDialogState extends State<UserDialog> {
     _nombre = TextEditingController(text: u?.nombre ?? '');
     _usuario = TextEditingController(text: u?.usuario ?? '');
     _telefono = TextEditingController(text: u?.telefono ?? '');
-    _rol = u?.esCliente == true ? 'cliente' : 'empleado';
+    _rol = u?.esCliente == true
+        ? 'cliente'
+        : (u?.esMotociclista == true ? 'motociclista' : 'empleado');
     if (u != null) _permisos.addAll(u.permisos);
   }
 
@@ -2145,8 +2333,19 @@ class _UserDialogState extends State<UserDialog> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: _RolBtn(
+                    label: 'Motociclista',
+                    sub: 'Reparte los pedidos',
+                    icon: Icons.delivery_dining_rounded,
+                    color: Brand.verdeOscuro,
+                    selected: _rol == 'motociclista',
+                    onTap: () => setState(() => _rol = 'motociclista'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _RolBtn(
                     label: 'Cliente',
-                    sub: 'Solo pide y ve sus pedidos',
+                    sub: 'Pide y ve sus pedidos',
                     icon: Icons.person_rounded,
                     color: Brand.azul,
                     selected: _rol == 'cliente',

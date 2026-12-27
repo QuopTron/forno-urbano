@@ -8,7 +8,7 @@ App **Flutter** (una sola app para web, Android, iOS, Windows, macOS y Linux) + 
 
 ## Qué hace
 
-- Menú con 7 pizzas familiares (40 cm) y slice a Bs 10, con fotos.
+- Menú con 5 pizzas familiares (40 cm) y slice a Bs 10, con fotos: Coqueta de Jamón (70), Atrevida de Pepperoni (80), Deliciosa con Tocino (80), Súper Carnívora (85) y Criolla Chuquisaqueña (85).
 - **Cuentas de cliente**: el cliente crea su cuenta o inicia sesión (botón "Iniciar sesión" arriba y en el hero). Para confirmar un pedido la sesión es obligatoria; la API rechaza pedidos sin sesión (401).
 - "Mis pedidos": el cliente ve la lista de sus pedidos y el seguimiento con estados: esperando pago, pago en revisión, confirmado, en preparación, en camino / listo para recojo, entregado, cancelado.
 - Pedido con dos formas: **delivery por motito** (pide dirección) o **recojo en el local**.
@@ -160,7 +160,5 @@ Bindings en `backend/wrangler.toml`:
 ## Pendientes (dependen del negocio)
 
 - Subir el QR de pago real desde el panel (si no, el cliente no puede pagar).
-- Confirmar precios de Atrevida de Pepperoni y Deliciosa con Tocino (75 u 80 Bs; hoy figuran en 75).
-- Confirmar si Hawaiana y Margarita siguen en el menú.
-- Reemplazar las fotos generadas por fotos reales del negocio.
+- Reemplazar las fotos generadas por fotos reales del negocio (las del menú impreso no sirven porque traen texto encima).
 - iOS: firmar `forno-urbano-ios.zip` con Xcode en una Mac para instalarlo en un iPhone.

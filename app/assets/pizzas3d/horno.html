@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Horno Forno Urbano</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#111}#horno{display:block;width:100%;height:100%}</style>
+</head>
+<body>
+<canvas id="horno"></canvas>
+<script src="three.min.js?v=1"></script>
+<script>
+/* Fondo minimalista del horno de barro (aspecto 2D con Three.js): pinta el muro,
+   el arco y el piso en un lienzo, lo estira en un plano y encima pone brasas que
+   suben. El paralaje con el puntero es muy leve. */
+(function () {
+  "use strict";
+  var lienzo = document.getElementById("horno");
+  if (!window.THREE) return;
+  var render;
+  try { render = new THREE.WebGLRenderer({ canvas: lienzo, antialias: true, alpha: true }); }
+  catch (e) { return; } // sin WebGL queda el color de fondo de la app
+  render.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  render.setClearColor(0x000000, 0);
+
+  var escena = new THREE.Scene();
+  var camara = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
+  camara.position.z = 5;
+  var muro = document.createElement("canvas"), pincel = muro.getContext("2d");
+  var textura = new THREE.CanvasTexture(muro);
+  var fondo = new THREE.Mesh(new THREE.PlaneGeometry(2, 2),
+    new THREE.MeshBasicMaterial({ map: textura, depthWrite: false }));
+  escena.add(fondo);
+  // Zona del arco en coordenadas del mundo; se recalcula al redimensionar.
+  var zona = { ancho: 0.2, base: -0.76, tope: -0.3 };
+  // Traza el contorno del arco: dos lados rectos y medio círculo arriba.
+  function trazarArco(cx, base, radio, extra) {
+    var r = radio + extra;
+    pincel.beginPath();
+    pincel.moveTo(cx - r, base); pincel.lineTo(cx - r, base - radio);
+    pincel.arc(cx, base - radio, r, Math.PI, 0, false);
+    pincel.lineTo(cx + r, base); pincel.closePath();
+  }
+  function pintarHorno(ancho, alto) {
+    muro.width = ancho; muro.height = alto;
+    // 1) Pared gris muy oscura con ladrillos apenas insinuados.
+    var pared = pincel.createLinearGradient(0, 0, 0, alto);
+    pared.addColorStop(0, "#0d0d0d"); pared.addColorStop(1, "#1a1a1a");
+    pincel.fillStyle = pared; pincel.fillRect(0, 0, ancho, alto);
+    pincel.strokeStyle = "rgba(255,255,255,0.035)"; pincel.lineWidth = 2;
+    var altoLadrillo = alto / 12;
+    for (var f = 0, y = 0; y < alto; y += altoLadrillo, f++) {
+      pincel.beginPath(); pincel.moveTo(0, y); pincel.lineTo(ancho, y); pincel.stroke();
+      for (var x = f % 2 ? 90 : 0; x < ancho; x += 180) {
+        pincel.beginPath(); pincel.moveTo(x, y); pincel.lineTo(x, y + altoLadrillo); pincel.stroke();
+      }
+    }
+    // 2) Marco del arco y boca del horno con un resplandor tenue abajo.
+    var cx = ancho / 2, radio = Math.min(alto * 0.3, ancho * 0.36), base = alto * 0.88;
+    pincel.fillStyle = "#1e1e1e"; trazarArco(cx, base, radio, 24); pincel.fill();
+    pincel.strokeStyle = "#303030"; pincel.lineWidth = 3; trazarArco(cx, base, radio, 24); pincel.stroke();
+    var luz = pincel.createRadialGradient(cx, base, radio * 0.05, cx, base, radio * 1.15);
+    luz.addColorStop(0, "#3f3f3f"); luz.addColorStop(0.5, "#1c1c1c"); luz.addColorStop(1, "#050505");
+    pincel.fillStyle = luz; trazarArco(cx, base, radio, 0); pincel.fill();
+    pincel.strokeStyle = "rgba(255,255,255,0.12)"; pincel.lineWidth = 2;
+    trazarArco(cx, base, radio, 0); pincel.stroke();
+    // 3) Pizza entera en el piso del horno (sin cortes, en gris).
+    pincel.save(); pincel.translate(cx, base - radio * 0.16); pincel.scale(1, 0.36);
+    var masa = pincel.createRadialGradient(0, 0, radio * 0.05, 0, 0, radio * 0.66);
+    masa.addColorStop(0, "#3a3a3a"); masa.addColorStop(0.75, "#262626"); masa.addColorStop(1, "#151515");
+    pincel.fillStyle = masa; pincel.beginPath(); pincel.arc(0, 0, radio * 0.66, 0, Math.PI * 2); pincel.fill();
+    pincel.strokeStyle = "rgba(255,255,255,0.16)"; pincel.lineWidth = 4;
+    pincel.beginPath(); pincel.arc(0, 0, radio * 0.66, 0, Math.PI * 2); pincel.stroke();
+    pincel.restore();
+    // 4) Piso de piedra y línea de apoyo del arco.
+    pincel.fillStyle = "rgba(255,255,255,0.025)"; pincel.fillRect(0, base, ancho, alto - base);
+    pincel.strokeStyle = "rgba(255,255,255,0.09)"; pincel.lineWidth = 2;
+    pincel.beginPath(); pincel.moveTo(0, base); pincel.lineTo(ancho, base); pincel.stroke();
+    // 5) Pasa el arco a coordenadas del mundo para que las brasas suban adentro.
+    zona.ancho = (radio * 0.5 / ancho) * 2 * (ancho / alto);
+    zona.base = 1 - 2 * (base / alto) + 0.06;
+    zona.tope = 1 - 2 * ((base - radio * 2) / alto);
+  }
+  // Brasas: puntos blancos pequeños que suben despacio dentro de la boca.
+  var NUM_BRASAS = 24, posiciones = new Float32Array(NUM_BRASAS * 3), subida = [];
+  for (var i = 0; i < NUM_BRASAS; i++) subida.push(0.02 + Math.random() * 0.05);
+  var brasasGeo = new THREE.BufferGeometry();
+  brasasGeo.setAttribute("position", new THREE.BufferAttribute(posiciones, 3));
+  var brasasMat = new THREE.PointsMaterial({ color: 0xffffff, size: 2.4,
+    sizeAttenuation: false, transparent: true, opacity: 0.4, depthWrite: false });
+  escena.add(new THREE.Points(brasasGeo, brasasMat));
+  // Coloca una brasa al azar; con `arriba` en true nace desde el piso.
+  function sembrarBrasa(i, arriba) {
+    posiciones[i * 3] = (Math.random() - 0.5) * 2 * zona.ancho * 0.85;
+    posiciones[i * 3 + 1] = arriba ? zona.base
+      : zona.base + (zona.tope - zona.base) * Math.random();
+  }
+  function sembrarTodas() { for (var j = 0; j < NUM_BRASAS; j++) sembrarBrasa(j, false); }
+  // Paralaje suave con el puntero.
+  var apuntar = { x: 0, y: 0 };
+  window.addEventListener("pointermove", function (e) {
+    apuntar.x = (e.clientX / (window.innerWidth || 1) - 0.5) * -0.05;
+    apuntar.y = (e.clientY / (window.innerHeight || 1) - 0.5) * -0.035;
+  });
+  // No gasta cuadros si el horno no se ve o si el sistema pide menos movimiento.
+  var visible = true;
+  if (window.IntersectionObserver) {
+    new IntersectionObserver(function (e) { visible = e[0].isIntersecting; }, { threshold: 0.01 }).observe(lienzo);
+  }
+  var quieto = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function ajustar() {
+    var w = window.innerWidth || 640, h = window.innerHeight || 480, aspecto = w / h;
+    render.setSize(w, h, false);
+    camara.left = -aspecto; camara.right = aspecto; camara.top = 1; camara.bottom = -1;
+    camara.updateProjectionMatrix();
+    fondo.scale.set(aspecto * 1.06, 1.06, 1); // margen para el paralaje
+    var altoTextura = 768;
+    pintarHorno(Math.max(360, Math.round(altoTextura * aspecto)), altoTextura);
+    textura.needsUpdate = true;
+    sembrarTodas();
+  }
+  var antes = performance.now(), tiempo = 0;
+  function animar(ahora) {
+    requestAnimationFrame(animar);
+    if (!visible) { antes = ahora; return; }
+    var dt = Math.min(0.05, (ahora - antes) / 1000);
+    antes = ahora; tiempo += dt;
+    if (!quieto) {
+      for (var j = 0; j < NUM_BRASAS; j++) {
+        posiciones[j * 3 + 1] += subida[j] * dt;
+        if (posiciones[j * 3 + 1] > zona.tope) sembrarBrasa(j, false);
+      }
+      brasasGeo.attributes.position.needsUpdate = true;
+      brasasMat.opacity = 0.3 + Math.sin(tiempo * 2.2) * 0.1;
+      camara.position.x += (apuntar.x - camara.position.x) * 0.04;
+      camara.position.y += (apuntar.y - camara.position.y) * 0.04;
+    }
+    render.render(escena, camara);
+  }
+
+  window.addEventListener("resize", ajustar);
+  ajustar();
+  render.render(escena, camara);
+  requestAnimationFrame(animar);
+})();
+</script>
+</body>
+</html>

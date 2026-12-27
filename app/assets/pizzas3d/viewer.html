@@ -1,0 +1,863 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Pizza 3D</title>
+<style>
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    overflow: hidden; background: transparent !important;
+    -webkit-user-select: none; user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  /* Fondo transparente: la pizza flota sobre el fondo de la app. */
+  body.tarjeta #btnBase, body.tarjeta #cargando { display: none; }
+  body.tarjeta #escena { cursor: default; }
+  #escena {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    display: block; touch-action: none; cursor: grab;
+    background: transparent; z-index: 1;
+  }
+  /* Sombra suave debajo de la pizza para que parezca que flota. */
+  #sombra {
+    position: absolute; left: 50%; bottom: 5%;
+    width: 66%; height: 16%;
+    transform: translateX(-50%);
+    background: radial-gradient(ellipse at center,
+      rgba(0, 0, 0, 0.36) 0%, rgba(0, 0, 0, 0.20) 45%,
+      rgba(0, 0, 0, 0.0) 75%);
+    pointer-events: none; z-index: 0;
+  }
+  #escena.arrastrando { cursor: grabbing; }
+  #cargando {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-size: 14px; color: #666666; z-index: 5; pointer-events: none;
+    transition: opacity .25s ease;
+  }
+  #cargando.oculto { opacity: 0; visibility: hidden; }
+  #btnBase {
+    position: absolute; right: 12px; bottom: 12px; z-index: 6;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-size: 12.5px; font-weight: 700; color: #333333;
+    background: rgba(255, 255, 255, 0.92);
+    border: 1px solid rgba(0, 0, 0, 0.22);
+    border-radius: 999px; padding: 7px 13px; cursor: pointer;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.16);
+  }
+  #btnBase:active { transform: scale(0.96); }
+</style>
+</head>
+<body>
+<div id="sombra"></div>
+<canvas id="escena"></canvas>
+<div id="cargando">Cargando pizza 3D...</div>
+<button id="btnBase" type="button">Ver base</button>
+
+<script src="three.min.js?v=3"></script>
+<script src="aditamentos.js?v=6"></script>
+<script>
+var VERSION_VISOR = "6";
+window.__visorPizza3d = function () {
+  "use strict";
+
+  // ---------- utilidades ----------
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+  function suave(a, b, x) {
+    if (a === b) return x >= b ? 1 : 0;
+    var t = clamp((x - a) / (b - a), 0, 1);
+    return t * t * (3 - 2 * t);
+  }
+  function semilla(texto) {
+    var h = 2166136261;
+    for (var i = 0; i < texto.length; i++) {
+      h ^= texto.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
+  function azar(seed) {
+    var a = seed >>> 0;
+    return function () {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      var t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // ---------- forma de la pizza ----------
+  var SEPARACION = 0.014;                         // abertura del corte (radianes)
+  var RADIOS_TAPA = [0.10, 0.20, 0.30, 0.40, 0.50, 0.59, 0.67, 0.72,
+                     0.76, 0.80, 0.835, 0.865, 0.89, 0.915, 0.937, 0.957,
+                     0.974, 0.987, 1.0];
+  var RADIOS_BASE = [0.12, 0.24, 0.36, 0.47, 0.57, 0.66, 0.74, 0.81,
+                     0.87, 0.92, 0.96, 0.99, 1.0];
+
+  function radioBorde(th) {
+    return 1 + 0.012 * Math.sin(4 * th + 0.7) + 0.006 * Math.sin(9 * th + 2.0)
+             + 0.004 * Math.sin(13 * th + 0.3);
+  }
+
+  // bultos irregulares del borde (ampollas)
+  function ampolla(th) {
+    var a = Math.sin(th * 9 + 0.7) * Math.sin(th * 4 + 1.9);
+    var b = Math.sin(th * 17 + 0.3);
+    var v = Math.max(0, a + 0.45 * b);
+    return Math.pow(v, 1.5);
+  }
+
+  // altura de la cara de arriba (r: 0 centro .. 1 borde)
+  function alturaArriba(r, th) {
+    var domo = 0.012 * Math.cos(Math.min(1, r / 0.78) * Math.PI / 2);
+    var sube = suave(0.66, 0.84, r);
+    var baja = suave(0.86, 1.0, r);
+    var ond = 1 + 0.14 * Math.sin(3 * th + 0.9) + 0.08 * Math.sin(5 * th + 2.3)
+                + 0.05 * Math.sin(8 * th + 0.2);
+    var h = 0.056 + domo;
+    h += 0.100 * sube * (1 - 0.52 * baja) * ond;
+    var env = suave(0.76, 0.88, r) * (1 - suave(0.965, 1.0, r));
+    h += 0.028 * env * ampolla(th);
+    h += 0.004 * Math.sin(r * 21 + th * 3) * (1 - sube) * suave(0, 0.15, r);
+    return Math.max(0.03, h);
+  }
+
+  // ---------- texturas pintadas (borde y base) ----------
+  // Relieve: usa la luminancia de la foto para que el queso y los ingredientes
+  // se noten con volumen al iluminar la superficie.
+  function crearTexturaRelieve(img) {
+    var L = 512;
+    var c = document.createElement("canvas");
+    c.width = L; c.height = L;
+    var g = c.getContext("2d");
+    g.drawImage(img, 0, 0, L, L);
+    var d = g.getImageData(0, 0, L, L);
+    var p = d.data;
+    for (var i = 0; i < p.length; i += 4) {
+      var lum = 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2];
+      var v = (lum - 128) * 1.4 + 128;
+      v = v < 0 ? 0 : (v > 255 ? 255 : v);
+      p[i] = p[i + 1] = p[i + 2] = v;
+    }
+    g.putImageData(d, 0, 0);
+    return c;
+  }
+
+  function crearTexturaBorde(id, img, datos) {
+    var W = 1024, H = 192;
+    var c = document.createElement("canvas");
+    c.width = W; c.height = H;
+    var g = c.getContext("2d");
+    var rnd = azar(semilla(id + "|borde"));
+
+    var grad = g.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0.0, "#9c5c24");
+    grad.addColorStop(0.32, "#c08036");
+    grad.addColorStop(0.70, "#d9a358");
+    grad.addColorStop(1.0, "#e8c690");
+    g.fillStyle = grad;
+    g.fillRect(0, 0, W, H);
+
+    function mancha(x, y, r, rgb, alpha) {
+      for (var k = -1; k <= 1; k++) {
+        var cx = x + k * W;
+        if (cx + r < 0 || cx - r > W) continue;
+        var gr = g.createRadialGradient(cx, y, 0, cx, y, r);
+        gr.addColorStop(0, "rgba(" + rgb + "," + alpha + ")");
+        gr.addColorStop(1, "rgba(" + rgb + ",0)");
+        g.fillStyle = gr;
+        g.fillRect(cx - r, y - r, r * 2, r * 2);
+      }
+    }
+
+    var paleta = ["150,92,38", "176,116,54", "232,196,140", "110,64,26", "242,220,178"];
+    for (var i = 0; i < 170; i++) {
+      mancha(rnd() * W, rnd() * H, 18 + rnd() * 55,
+             paleta[(rnd() * paleta.length) | 0], 0.10 + rnd() * 0.18);
+    }
+    // harina cerca de la base
+    for (var i = 0; i < 70; i++) {
+      mancha(rnd() * W, H * (0.62 + rnd() * 0.38), 12 + rnd() * 34,
+             "248,236,212", 0.10 + rnd() * 0.22);
+    }
+    // quemadito: ampollas carbonizadas, más juntas arriba
+    for (var i = 0; i < 110; i++) {
+      var x = rnd() * W;
+      var y = H * Math.pow(rnd(), 1.9) * 0.62;
+      var r = 6 + rnd() * rnd() * 26;
+      mancha(x + (rnd() - 0.5) * 10, y, r * 1.7, "70,36,15", 0.42 + rnd() * 0.25);
+      var trozos = 2 + ((rnd() * 4) | 0);
+      for (var j = 0; j < trozos; j++) {
+        var ox = (rnd() - 0.5) * r * 1.2;
+        var oy = (rnd() - 0.5) * r * 0.8;
+        mancha(x + ox, y + oy, r * (0.35 + rnd() * 0.4),
+               rnd() < 0.6 ? "18,10,6" : "38,20,10", 0.8 + rnd() * 0.2);
+      }
+    }
+    // pecas oscuras pequeñas
+    for (var i = 0; i < 170; i++) {
+      mancha(rnd() * W, H * Math.pow(rnd(), 1.5) * 0.9, 2 + rnd() * 5,
+             "28,15,8", 0.55 + rnd() * 0.4);
+    }
+    // Continuidad con la foto: el color del borde de la pizza se prolonga
+    // en la pared de la corteza.
+    if (img && datos) {
+      var LW = 192;
+      var LH = Math.max(8, Math.round(LW * img.height / img.width));
+      var lc = document.createElement("canvas");
+      lc.width = LW; lc.height = LH;
+      var lg = lc.getContext("2d");
+      lg.drawImage(img, 0, 0, LW, LH);
+      var ld = lg.getImageData(0, 0, LW, LH).data;
+      for (var x = 0; x < W; x++) {
+        var th = x / W * Math.PI * 2;
+        var sr = 0, sg = 0, sb = 0, n = 0;
+        for (var k = 0; k < 7; k++) {
+          var rad = 0.90 + 0.095 * k / 6;
+          var u = datos.uc + Math.cos(th) * rad * datos.sx;
+          var v = datos.vc + Math.sin(th) * rad * datos.sy;
+          var ix = Math.round(u * (LW - 1));
+          var iy = Math.round(v * (LH - 1));
+          ix = ix < 0 ? 0 : (ix >= LW ? LW - 1 : ix);
+          iy = iy < 0 ? 0 : (iy >= LH ? LH - 1 : iy);
+          var q = (iy * LW + ix) * 4;
+          sr += ld[q]; sg += ld[q + 1]; sb += ld[q + 2]; n++;
+        }
+        var cr = Math.round(sr / n * 0.82);
+        var cg = Math.round(sg / n * 0.72);
+        var cb = Math.round(sb / n * 0.62);
+        var gr = g.createLinearGradient(0, 0, 0, H * 0.62);
+        gr.addColorStop(0, "rgba(" + cr + "," + cg + "," + cb + ",0.88)");
+        gr.addColorStop(0.45, "rgba(" + cr + "," + cg + "," + cb + ",0.55)");
+        gr.addColorStop(1, "rgba(" + cr + "," + cg + "," + cb + ",0)");
+        g.fillStyle = gr;
+        g.fillRect(x, 0, 1, H * 0.62);
+      }
+    }
+    return c;
+  }
+
+  function crearTexturaBase(id) {
+    var L = 512;
+    var c = document.createElement("canvas");
+    c.width = L; c.height = L;
+    var g = c.getContext("2d");
+    var rnd = azar(semilla(id + "|base"));
+    var medio = L / 2;
+
+    g.fillStyle = "#e3bc80";
+    g.fillRect(0, 0, L, L);
+
+    function circulo(x, y, r, rgb, a) {
+      var gr = g.createRadialGradient(x, y, 0, x, y, r);
+      gr.addColorStop(0, "rgba(" + rgb + "," + a + ")");
+      gr.addColorStop(1, "rgba(" + rgb + ",0)");
+      g.fillStyle = gr;
+      g.beginPath();
+      g.arc(x, y, r, 0, Math.PI * 2);
+      g.fill();
+    }
+
+    var pal = ["208,164,98", "236,206,154", "196,144,78", "232,196,136", "180,126,66"];
+    for (var i = 0; i < 130; i++) {
+      var ang = rnd() * Math.PI * 2;
+      var rad = Math.sqrt(rnd()) * medio * 0.96;
+      circulo(medio + Math.cos(ang) * rad, medio + Math.sin(ang) * rad,
+              30 + rnd() * 70, pal[(rnd() * pal.length) | 0], 0.12 + rnd() * 0.16);
+    }
+    // harina
+    for (var i = 0; i < 55; i++) {
+      var ang = rnd() * Math.PI * 2;
+      var rad = Math.sqrt(rnd()) * medio * 0.9;
+      circulo(medio + Math.cos(ang) * rad, medio + Math.sin(ang) * rad,
+              16 + rnd() * 46, "250,242,224", 0.09 + rnd() * 0.16);
+    }
+
+    function peca(x, y, r, fuerza) {
+      circulo(x, y, r * 2.2, "92,52,22", 0.28 * fuerza);
+      var trozos = 2 + ((rnd() * 4) | 0);
+      for (var j = 0; j < trozos; j++) {
+        circulo(x + (rnd() - 0.5) * r * 1.5, y + (rnd() - 0.5) * r * 1.2,
+                r * (0.35 + rnd() * 0.45),
+                rnd() < 0.55 ? "26,14,8" : "46,25,12", 0.6 + rnd() * 0.35);
+      }
+    }
+    // quemadito en el anillo del borde de abajo
+    for (var i = 0; i < 90; i++) {
+      var ang = rnd() * Math.PI * 2;
+      var rad = medio * (0.66 + rnd() * 0.31);
+      peca(medio + Math.cos(ang) * rad, medio + Math.sin(ang) * rad,
+           4 + rnd() * rnd() * 19, 0.85 + rnd() * 0.15);
+    }
+    // algunas pecas al centro
+    for (var i = 0; i < 14; i++) {
+      var ang = rnd() * Math.PI * 2;
+      var rad = Math.sqrt(rnd()) * medio * 0.68;
+      peca(medio + Math.cos(ang) * rad, medio + Math.sin(ang) * rad,
+           2 + rnd() * 6, 0.6 + rnd() * 0.3);
+    }
+    g.save();
+    g.strokeStyle = "rgba(122,72,30,0.35)";
+    g.lineWidth = 10;
+    g.beginPath();
+    g.arc(medio, medio, medio * 0.975, 0, Math.PI * 2);
+    g.stroke();
+    g.restore();
+    return c;
+  }
+
+  // ---------- mallas ----------
+  function geometria(pos, uv, col, idx) {
+    var g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    if (uv) g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+    if (col) g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  }
+
+  function mallaTapa(a0, a1, nA, sx, uc, vc, sy) {
+    var pos = [], uv = [], idx = [];
+    var thc = (a0 + a1) / 2;
+    pos.push(0, alturaArriba(0, thc), 0);
+    uv.push(uc, vc);
+    for (var i = 0; i < RADIOS_TAPA.length; i++) {
+      var r = RADIOS_TAPA[i];
+      for (var j = 0; j <= nA; j++) {
+        var th = a0 + (a1 - a0) * j / nA;
+        var R = radioBorde(th);
+        pos.push(r * R * Math.cos(th), alturaArriba(r, th), r * R * Math.sin(th));
+        uv.push(uc + r * Math.cos(th) * sx, vc + r * Math.sin(th) * sy);
+      }
+    }
+    function vid(i, j) { return 1 + i * (nA + 1) + j; }
+    for (var j = 0; j < nA; j++) idx.push(0, vid(0, j + 1), vid(0, j));
+    for (var i = 0; i < RADIOS_TAPA.length - 1; i++) {
+      for (var j = 0; j < nA; j++) {
+        var a = vid(i, j), b = vid(i, j + 1), c = vid(i + 1, j + 1), d = vid(i + 1, j);
+        idx.push(a, b, c, a, c, d);
+      }
+    }
+    return geometria(pos, uv, null, idx);
+  }
+
+  function mallaBorde(a0, a1, nA) {
+    var pos = [], uv = [], idx = [];
+    var filas = 5;
+    var fr = [0.998, 1.016, 1.026, 1.014, 0.992];
+    var fy = [1, 0.82, 0.55, 0.24, 0];
+    var fv = [0.02, 0.26, 0.52, 0.78, 0.98];
+    for (var f = 0; f < filas; f++) {
+      for (var j = 0; j <= nA; j++) {
+        var th = a0 + (a1 - a0) * j / nA;
+        var R = radioBorde(th);
+        var top = alturaArriba(1, th);
+        var rr = R * fr[f];
+        var y = f === filas - 1 ? 0.004 : top * fy[f];
+        pos.push(rr * Math.cos(th), y, rr * Math.sin(th));
+        uv.push(th / (Math.PI * 2), fv[f]);
+      }
+    }
+    for (var f = 0; f < filas - 1; f++) {
+      for (var j = 0; j < nA; j++) {
+        var a = f * (nA + 1) + j, b = a + 1;
+        var d = (f + 1) * (nA + 1) + j, c = d + 1;
+        idx.push(a, b, c, a, c, d);
+      }
+    }
+    return geometria(pos, uv, null, idx);
+  }
+
+  function mallaBase(a0, a1, nA) {
+    var pos = [], uv = [], idx = [];
+    var y = 0.003;
+    var thc = (a0 + a1) / 2;
+    pos.push(0, y, 0);
+    uv.push(0.5, 0.5);
+    for (var i = 0; i < RADIOS_BASE.length; i++) {
+      var r = RADIOS_BASE[i];
+      for (var j = 0; j <= nA; j++) {
+        var th = a0 + (a1 - a0) * j / nA;
+        var R = radioBorde(th);
+        var x = r * R * Math.cos(th), z = r * R * Math.sin(th);
+        pos.push(x, y, z);
+        uv.push(0.5 + x * 0.5, 0.5 + z * 0.5);
+      }
+    }
+    function vid(i, j) { return 1 + i * (nA + 1) + j; }
+    for (var j = 0; j < nA; j++) idx.push(0, vid(0, j), vid(0, j + 1));
+    for (var i = 0; i < RADIOS_BASE.length - 1; i++) {
+      for (var j = 0; j < nA; j++) {
+        var a = vid(i, j), b = vid(i, j + 1), c = vid(i + 1, j + 1), d = vid(i + 1, j);
+        idx.push(a, c, b, a, d, c);
+      }
+    }
+    return geometria(pos, uv, null, idx);
+  }
+
+  var COLOR_QUESO = new THREE.Color(0.80, 0.53, 0.23);
+  var COLOR_MIGA = new THREE.Color(0.84, 0.70, 0.47);
+  var COLOR_BASE_CORTE = new THREE.Color(0.72, 0.50, 0.26);
+  var COLOR_TOSTADO = new THREE.Color(0.55, 0.32, 0.13);
+  var COLOR_CARBON = new THREE.Color(0.10, 0.06, 0.04);
+
+  function mallaCorte(th, nR, nV) {
+    var pos = [], col = [], idx = [];
+    var dx = Math.cos(th), dz = Math.sin(th);
+    for (var i = 0; i <= nR; i++) {
+      var r = i / nR;
+      var R = radioBorde(th) * r;
+      var yTop = alturaArriba(r, th), yBot = 0.003;
+      for (var v = 0; v <= nV; v++) {
+        var vf = v / nV; // 0 arriba, 1 abajo
+        pos.push(R * dx, yTop + (yBot - yTop) * vf, R * dz);
+        var c;
+        if (vf < 0.15) c = COLOR_QUESO.clone();
+        else if (vf < 0.72) c = COLOR_MIGA.clone();
+        else c = COLOR_BASE_CORTE.clone();
+        var n = Math.sin(th * 17 + r * 23 + 0.5) * Math.sin(th * 31 - r * 11 + 2.0)
+              + 0.45 * Math.sin(r * 43 + th * 6 + 1.1);
+        if (r > 0.55 && n > 0.5) {
+          c.lerp(COLOR_CARBON, Math.min(1, (n - 0.5) / 0.4) * 0.92);
+        }
+        c.lerp(COLOR_TOSTADO, suave(0.72, 1.0, r) * (1 - vf) * 0.35);
+        col.push(c.r, c.g, c.b);
+      }
+    }
+    for (var i = 0; i < nR; i++) {
+      for (var v = 0; v < nV; v++) {
+        var a = i * (nV + 1) + v, b = (i + 1) * (nV + 1) + v;
+        var c2 = b + 1, d = a + 1;
+        idx.push(a, b, c2, a, c2, d);
+      }
+    }
+    return geometria(pos, null, col, idx);
+  }
+
+  // ---------- visor ----------
+  var canvas = document.getElementById("escena");
+  var capaCarga = document.getElementById("cargando");
+  var btnBase = document.getElementById("btnBase");
+  var renderer, escena, camara, pizza = null;
+  var ancho = 0, alto = 0;
+  var giro = true;
+  var iniciado = false;
+  var modoTarjeta = false;   // presentación quieta dentro de la tarjeta del menú
+  var mostrarPorciones = false; // solo se parte en el paso de elegir porciones
+  var porciones = 8;            // cantidad de porciones al cortar (6 a 8 por defecto)
+  var aditamentosActivos = [];  // ids de aditamentos 3D elegidos (carne, choclo...)
+  var datosActuales = null;     // datos de la pizza cargada
+  var materiales = null;        // materiales reutilizables al recortar
+  var gruposPorciones = [];     // grupos de cada porción (para animar)
+  var piezasAdit = [];          // aditamentos colocados sobre la pizza
+  var animInicio = 0;
+  var animando = false;
+  var necesitaPintar = true;
+  var visible = true;
+
+  var vista = { theta: 0.55, phi: 1.02, dist: 4.5 };
+  var blanco = new THREE.Vector3(0, 0.055, 0);
+  var punteros = new Map();
+  var pinzaAntes = 0;
+  var ultimaInteraccion = 0;
+
+  function parametros() {
+    try { return new URLSearchParams(window.location.search); }
+    catch (e) { return { get: function () { return null; } }; }
+  }
+
+  function distanciaMinima() {
+    var fov = 32 * Math.PI / 180;
+    var aspect = (ancho || 1) / (alto || 1);
+    var radioNecesario = 1.12;
+    var dv = radioNecesario / Math.tan(fov / 2);
+    var dh = dv / Math.max(aspect, 0.35);
+    var base = Math.max(dv, dh);
+    // En modo tarjeta la pizza cabe entera y un poco más grande.
+    return modoTarjeta ? base * 0.86 : base;
+  }
+
+  function ajustar() {
+    ancho = window.innerWidth || canvas.clientWidth || 640;
+    alto = window.innerHeight || canvas.clientHeight || 480;
+    if (!renderer) return;
+    renderer.setSize(ancho, alto, false);
+    camara.aspect = ancho / alto;
+    camara.updateProjectionMatrix();
+    var minD = distanciaMinima();
+    if (modoTarjeta) vista.dist = minD;
+    else if (vista.dist < minD) vista.dist = minD;
+    necesitaPintar = true;
+  }
+
+  // Coloca los aditamentos activos repartidos sobre la superficie de la pizza.
+  // Cada pieza cae desde arriba durante la animación de entrada.
+  function ponerAditamentos(grupo) {
+    piezasAdit = [];
+    if (!aditamentosActivos.length || !window.PIZZA3D_ADITAMENTOS || !datosActuales) return;
+    var rnd = azar(semilla(datosActuales.id + "|adit|" + aditamentosActivos.join(",")));
+    var total = Math.min(30, Math.max(10, aditamentosActivos.length * 9));
+    for (var i = 0; i < total; i++) {
+      var id = aditamentosActivos[i % aditamentosActivos.length];
+      var creador = window.PIZZA3D_ADITAMENTOS[id];
+      if (!creador) continue;
+      var pieza = creador(THREE, rnd);
+      var th = rnd() * Math.PI * 2;
+      var r = 0.10 + Math.sqrt(rnd()) * 0.64;
+      var R = radioBorde(th) * r;
+      var y = alturaArriba(r, th) + 0.012;
+      pieza.position.set(R * Math.cos(th), y, R * Math.sin(th));
+      pieza.rotation.y = rnd() * Math.PI * 2;
+      grupo.add(pieza);
+      piezasAdit.push({ obj: pieza, y: y, retraso: rnd() * 0.45 });
+    }
+  }
+
+  // Arma la pizza (entera o por porciones) y reparte los aditamentos.
+  function armarPizza() {
+    if (!renderer || !datosActuales || !materiales) return;
+    if (pizza) escena.remove(pizza);
+    pizza = new THREE.Group();
+    gruposPorciones = [];
+    piezasAdit = [];
+    var datos = datosActuales, mat = materiales;
+    if (modoTarjeta || !mostrarPorciones) {
+      // Pizza entera, sin cortes. Solo se parte cuando se eligen porciones.
+      pizza.add(new THREE.Mesh(mallaTapa(0, Math.PI * 2, 48, datos.sx, datos.uc, datos.vc, datos.sy), mat.foto));
+      pizza.add(new THREE.Mesh(mallaBorde(0, Math.PI * 2, 48), mat.borde));
+      if (!modoTarjeta && mat.base) {
+        pizza.add(new THREE.Mesh(mallaBase(0, Math.PI * 2, 48), mat.base));
+      }
+    } else {
+      var n = Math.max(2, porciones);
+      var ang = Math.PI * 2 / n;
+      var nA = Math.max(8, Math.round(56 / n));
+      for (var k = 0; k < n; k++) {
+        var a0 = k * ang + SEPARACION / 2;
+        var a1 = (k + 1) * ang - SEPARACION / 2;
+        var g = new THREE.Group();
+        g.add(new THREE.Mesh(mallaTapa(a0, a1, nA, datos.sx, datos.uc, datos.vc, datos.sy), mat.foto));
+        g.add(new THREE.Mesh(mallaBorde(a0, a1, nA), mat.borde));
+        if (mat.base) g.add(new THREE.Mesh(mallaBase(a0, a1, 12), mat.base));
+        g.add(new THREE.Mesh(mallaCorte(a0, 20, 5), mat.corte));
+        g.add(new THREE.Mesh(mallaCorte(a1, 20, 5), mat.corte));
+        g.userData.angulo = (k + 0.5) * ang;
+        pizza.add(g);
+        gruposPorciones.push(g);
+      }
+    }
+    ponerAditamentos(pizza);
+    escena.add(pizza);
+    animInicio = performance.now();
+    animando = !modoTarjeta && (gruposPorciones.length > 0 || piezasAdit.length > 0);
+    necesitaPintar = true;
+  }
+
+  // Animación de entrada: las porciones se juntan y los aditamentos caen.
+  function animarPiezas(t) {
+    var avance = suave(0, 0.75, t);
+    var sep = (1 - avance) * 0.18;
+    for (var i = 0; i < gruposPorciones.length; i++) {
+      var g = gruposPorciones[i], a = g.userData.angulo;
+      g.position.set(Math.cos(a) * sep, sep * 0.4, Math.sin(a) * sep);
+    }
+    for (var j = 0; j < piezasAdit.length; j++) {
+      var p = piezasAdit[j];
+      var k = suave(0.1 + p.retraso, 0.65 + p.retraso, t);
+      p.obj.position.y = p.y + (1 - k) * 0.6;
+      // Escala 1.35 para que los aditamentos se noten a tamaño de ventana.
+      p.obj.scale.setScalar(1.35 * (0.7 + 0.3 * k));
+    }
+    if (t > 1.4) animando = false;
+  }
+
+  function construir(datos) {
+    if (!renderer) {
+      try {
+        renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: true });
+      } catch (e) {
+        capaCarga.textContent = "Este navegador no puede mostrar el 3D.";
+        return;
+      }
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, modoTarjeta ? 1.5 : 2));
+      renderer.setClearColor(0x000000, 0);
+      renderer.outputEncoding = THREE.sRGBEncoding;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.05;
+      escena = new THREE.Scene();
+      camara = new THREE.PerspectiveCamera(32, 1, 0.1, 60);
+      escena.add(new THREE.HemisphereLight(0xfff4e0, 0x5c4030, 0.9));
+      var luz = new THREE.DirectionalLight(0xfff0d8, 0.85);
+      luz.position.set(3.2, 5.5, 4.0);
+      escena.add(luz);
+      var luzAbajo = new THREE.DirectionalLight(0xffdfb0, 0.55);
+      luzAbajo.position.set(-2.5, -4.5, -2.0);
+      escena.add(luzAbajo);
+      escena.add(new THREE.AmbientLight(0xffffff, 0.18));
+      ajustar();
+    }
+
+    var img = new Image();
+    img.onload = function () {
+      var maxAniso = renderer.capabilities.getMaxAnisotropy();
+
+      var texFoto = new THREE.Texture(img);
+      texFoto.flipY = false;
+      texFoto.encoding = THREE.sRGBEncoding;
+      texFoto.anisotropy = maxAniso;
+      texFoto.needsUpdate = true;
+
+      var texRelieve = new THREE.CanvasTexture(crearTexturaRelieve(img));
+      texRelieve.flipY = false;
+      texRelieve.anisotropy = maxAniso;
+      texRelieve.needsUpdate = true;
+
+      var texBorde = new THREE.CanvasTexture(crearTexturaBorde(datos.id, img, datos));
+      texBorde.flipY = false;
+      texBorde.encoding = THREE.sRGBEncoding;
+      texBorde.anisotropy = maxAniso;
+      texBorde.needsUpdate = true;
+
+      var texBase = null;
+      if (!modoTarjeta) {
+        texBase = new THREE.CanvasTexture(crearTexturaBase(datos.id));
+        texBase.flipY = false;
+        texBase.encoding = THREE.sRGBEncoding;
+        texBase.anisotropy = maxAniso;
+        texBase.needsUpdate = true;
+      }
+
+      var matFoto = new THREE.MeshStandardMaterial({
+        map: texFoto, bumpMap: texRelieve, bumpScale: 0.28,
+        roughness: 0.82, metalness: 0.0, side: THREE.DoubleSide
+      });
+      var matBorde = new THREE.MeshStandardMaterial({
+        map: texBorde, roughness: 0.88, metalness: 0.0, side: THREE.DoubleSide
+      });
+      var matBase = null;
+      if (!modoTarjeta) {
+        matBase = new THREE.MeshStandardMaterial({
+          map: texBase, color: new THREE.Color(0.95, 0.88, 0.77),
+          roughness: 0.95, metalness: 0.0, side: THREE.DoubleSide
+        });
+      }
+      var matCorte = new THREE.MeshStandardMaterial({
+        vertexColors: true, roughness: 0.9, metalness: 0.0, side: THREE.DoubleSide
+      });
+
+      datosActuales = datos;
+      materiales = { foto: matFoto, borde: matBorde, base: matBase, corte: matCorte };
+      armarPizza();
+
+      capaCarga.classList.add("oculto");
+      iniciado = true;
+      necesitaPintar = true;
+      // Avisa a la app web que ya puede mandar porciones y aditamentos.
+      try { window.parent.postMessage({ tipo: "pizza3d-listo" }, "*"); } catch (e) {}
+    };
+    img.onerror = function () {
+      capaCarga.textContent = "No se pudo cargar la foto de la pizza.";
+    };
+    img.src = datos.foto;
+  }
+
+  function cargarDato(id) {
+    if (window.PIZZA3D_DATOS && window.PIZZA3D_DATOS[id]) {
+      construir(window.PIZZA3D_DATOS[id]);
+      return;
+    }
+    var s = document.createElement("script");
+    s.src = "dato-" + id + ".js?v=" + VERSION_VISOR;
+    s.onload = function () {
+      if (window.PIZZA3D_DATOS && window.PIZZA3D_DATOS[id]) {
+        construir(window.PIZZA3D_DATOS[id]);
+      } else {
+        capaCarga.textContent = "Falta el modelo de esta pizza.";
+      }
+    };
+    s.onerror = function () {
+      capaCarga.textContent = "Falta el modelo de esta pizza.";
+    };
+    document.head.appendChild(s);
+  }
+
+  function activarTarjeta() {
+    if (modoTarjeta) return;
+    modoTarjeta = true;
+    document.body.classList.add("tarjeta");
+    // Fondo totalmente transparente: la pizza flota sobre la pagina.
+    document.documentElement.style.setProperty("background", "transparent", "important");
+    document.body.style.setProperty("background", "transparent", "important");
+    giro = false;
+    vista.theta = 0.55;
+    vista.phi = 0.88;
+    vista.dist = distanciaMinima();
+  }
+
+  // Aplica porciones (0 = entera) y lista de aditamentos; null no cambia nada.
+  function aplicarCambios(nPorciones, aditamentos) {
+    if (nPorciones !== undefined && nPorciones !== null) {
+      var n = Math.round(Number(nPorciones)) || 0;
+      mostrarPorciones = n >= 2;
+      porciones = mostrarPorciones ? clamp(n, 2, 12) : 8;
+    }
+    if (Array.isArray(aditamentos)) {
+      aditamentosActivos = aditamentos.map(function (x) { return String(x); });
+    }
+  }
+
+  window.iniciarPizza3d = function (id, tarjeta, nPorciones, aditamentos) {
+    if (tarjeta) activarTarjeta();
+    aplicarCambios(nPorciones, aditamentos);
+    if (!id) return;
+    cargarDato(String(id));
+  };
+
+  // Actualiza porciones y aditamentos sin recargar el visor (lo llama la app).
+  window.actualizarPizza3d = function (nPorciones, aditamentos) {
+    aplicarCambios(nPorciones, aditamentos);
+    if (datosActuales && materiales) armarPizza();
+  };
+
+  // ---------- controles: girar (arriba/abajo) y acercar ----------
+  function marcarInteraccion() { ultimaInteraccion = performance.now(); }
+
+  canvas.addEventListener("pointerdown", function (e) {
+    if (modoTarjeta) return;
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+    punteros.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    pinzaAntes = 0;
+    marcarInteraccion();
+    canvas.classList.add("arrastrando");
+  });
+
+  canvas.addEventListener("pointermove", function (e) {
+    var prev = punteros.get(e.pointerId);
+    if (!prev) return;
+    var dx = e.clientX - prev.x, dy = e.clientY - prev.y;
+    prev.x = e.clientX; prev.y = e.clientY;
+    marcarInteraccion();
+    if (punteros.size === 1) {
+      vista.theta -= dx * 0.008;
+      vista.phi = clamp(vista.phi - dy * 0.008, 0.08, Math.PI - 0.08);
+      actualizarBotonBase();
+    } else if (punteros.size === 2) {
+      var pts = [];
+      punteros.forEach(function (p) { pts.push(p); });
+      var d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      if (pinzaAntes > 0 && d > 0) {
+        vista.dist = clamp(vista.dist * (pinzaAntes / d), distanciaMinima(), 9.0);
+      }
+      pinzaAntes = d;
+    }
+  });
+
+  function soltar(e) {
+    punteros.delete(e.pointerId);
+    pinzaAntes = 0;
+    if (punteros.size === 0) canvas.classList.remove("arrastrando");
+    marcarInteraccion();
+  }
+  canvas.addEventListener("pointerup", soltar);
+  canvas.addEventListener("pointercancel", soltar);
+
+  canvas.addEventListener("wheel", function (e) {
+    if (modoTarjeta) return;
+    e.preventDefault();
+    vista.dist = clamp(vista.dist * Math.exp(e.deltaY * 0.0012), distanciaMinima(), 9.0);
+    marcarInteraccion();
+  }, { passive: false });
+
+  function actualizarBotonBase() {
+    btnBase.textContent = vista.phi > Math.PI / 2 ? "Ver arriba" : "Ver base";
+  }
+
+  btnBase.addEventListener("click", function () {
+    marcarInteraccion();
+    if (vista.phi > Math.PI / 2) vista.phi = 1.02;
+    else vista.phi = Math.PI - 0.55;
+    actualizarBotonBase();
+  });
+
+  window.addEventListener("resize", ajustar);
+  // La app web cambia las porciones o los aditamentos con postMessage.
+  window.addEventListener("message", function (e) {
+    var d = e.data;
+    if (d && d.tipo === "pizza3d") window.actualizarPizza3d(d.porciones, d.aditamentos);
+  });
+
+  // ---------- arranque ----------
+  var p = parametros();
+  if (p.get("phi")) vista.phi = clamp(parseFloat(p.get("phi")) || vista.phi, 0.08, Math.PI - 0.08);
+  if (p.get("theta")) vista.theta = parseFloat(p.get("theta")) || vista.theta;
+  if (p.get("dist")) vista.dist = parseFloat(p.get("dist")) || vista.dist;
+  if (p.get("giro") === "0") giro = false;
+  var vistaInicial = p.get("vista");
+  if (vistaInicial === "abajo") vista.phi = Math.PI - 0.55;
+  else if (vistaInicial === "lado") vista.phi = 1.45;
+  else if (vistaInicial === "arriba") vista.phi = 0.55;
+
+  ajustar();
+  if (p.get("modo") === "tarjeta") activarTarjeta();
+  if (p.get("cortes") === "1") mostrarPorciones = true;
+  if (p.get("porciones")) aplicarCambios(parseInt(p.get("porciones"), 10), null);
+  if (p.get("aditamentos")) {
+    aplicarCambios(null, p.get("aditamentos").split(",").filter(Boolean));
+  }
+  actualizarBotonBase();
+
+  try {
+    if (window.IntersectionObserver) {
+      new IntersectionObserver(function (entradas) {
+        var estaba = visible;
+        visible = entradas[0].isIntersecting;
+        if (visible && !estaba) necesitaPintar = true;
+      }, { threshold: 0.01 }).observe(canvas);
+    }
+  } catch (e) {}
+
+  var hace = performance.now();
+  function animar(ahora) {
+    requestAnimationFrame(animar);
+    var dt = Math.min(0.05, Math.max(0, (ahora - hace) / 1000));
+    hace = ahora;
+    if (!renderer) return;
+    if (modoTarjeta) {
+      // En la tarjeta del menú la pizza queda quieta: solo se pinta cuando
+      // cambia el tamaño del recuadro o cuando termina de cargar.
+      if (!visible || !iniciado || !necesitaPintar) return;
+      necesitaPintar = false;
+    } else if (giro && punteros.size === 0 && ahora - ultimaInteraccion > 2500) {
+      vista.theta += dt * 0.30;
+    }
+    var senPhi = Math.sin(vista.phi), cosPhi = Math.cos(vista.phi);
+    camara.position.set(
+      blanco.x + vista.dist * senPhi * Math.sin(vista.theta),
+      blanco.y + vista.dist * cosPhi,
+      blanco.z + vista.dist * senPhi * Math.cos(vista.theta)
+    );
+    camara.lookAt(blanco);
+    if (!iniciado) return;
+    if (animando) animarPiezas((ahora - animInicio) / 1000);
+    renderer.render(escena, camara);
+  }
+  requestAnimationFrame(animar);
+
+  var idInicial = p.get("id");
+  if (idInicial) window.iniciarPizza3d(idInicial);
+};
+// Si three.min.js no llego a cargar, se reintenta antes de arrancar el visor.
+(function arrancarVisor(intento) {
+  if (window.THREE) { window.__visorPizza3d(); return; }
+  if (intento >= 3) return;
+  var s = document.createElement("script");
+  s.src = "three.min.js?v=" + VERSION_VISOR + "&r=" + (intento + 1);
+  s.onload = function () { arrancarVisor(intento + 1); };
+  s.onerror = function () { arrancarVisor(intento + 1); };
+  document.head.appendChild(s);
+})(0);
+</script>
+</body>
+</html>

@@ -1,11 +1,29 @@
 mod auth;
+mod caja;
+mod caja_datos;
+mod checkout_reglas;
+mod egresos;
+mod gestion;
+mod gestion_calculo;
+mod gestion_reglas;
+mod menu_reglas;
+mod moto_reglas;
+mod negocio;
+mod pedido_reglas;
+mod puntos_rojos;
+mod reportes;
+mod reportes_reglas;
+mod roles;
+mod root;
+mod root_usuarios;
+mod ubicacion_reglas;
+mod ubicaciones;
 
 use auth::{hash_password, random_code, sign_token, verify_token, Claims};
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::HashMap;
 use wasm_bindgen::JsValue;
 use worker::*;
 
@@ -19,9 +37,10 @@ const ACCIONES: [(&str, &str); 5] = [
     ("qr.gestionar", "Subir o quitar el QR y editar los datos de pago"),
 ];
 
-const ESTADOS_VALIDOS: [&str; 8] = [
+const ESTADOS_VALIDOS: [&str; 9] = [
     "esperando_pago",
     "pago_en_revision",
+    "por_confirmar",
     "confirmado",
     "en_preparacion",
     "en_camino",
@@ -43,6 +62,7 @@ struct UsuarioRow {
     activo: i64,
     creado_en: String,
     telefono: Option<String>,
+    email: Option<String>,
 }
 
 #[derive(Deserialize, Serialize, Clone)]
@@ -75,12 +95,32 @@ struct PedidoRow {
     actualizado_en: String,
     #[serde(default)]
     usuario_id: Option<i64>,
+    #[serde(default)]
+    pago_metodo: String,
+    #[serde(default)]
+    envio: i64,
+    #[serde(default)]
+    paga_con: Option<i64>,
+    #[serde(default)]
+    recojo_hora: Option<String>,
+    #[serde(default)]
+    moto_id: Option<i64>,
+    #[serde(default)]
+    moto_estado: String,
+    #[serde(default)]
+    moto_precio: Option<i64>,
 }
 
 #[derive(Deserialize)]
 struct ItemEntrada {
     id: String,
     cantidad: i64,
+    /// Porciones elegidas (6 a 8 por defecto); None o 0 = pizza entera.
+    #[serde(default)]
+    porciones: Option<i64>,
+    /// Ids de aditamentos activos que agregó el cliente.
+    #[serde(default)]
+    aditamentos: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -92,6 +132,20 @@ struct PedidoEntrada {
     direccion: Option<String>,
     notas: Option<String>,
     comprobante: Option<String>,
+    /// "qr" (por defecto) o "efectivo".
+    #[serde(default)]
+    pago_metodo: Option<String>,
+    /// Efectivo: con cuánto paga el cliente (None = monto exacto).
+    #[serde(default)]
+    paga_con: Option<i64>,
+    /// Punto de entrega (para calcular el envío por km).
+    #[serde(default)]
+    lat: Option<f64>,
+    #[serde(default)]
+    lng: Option<f64>,
+    /// Recojo: hora acordada "HH:MM" (None = lo antes posible).
+    #[serde(default)]
+    recojo_hora: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -113,13 +167,26 @@ struct PedidoPatch {
     telefono: Option<String>,
     direccion: Option<String>,
     notas: Option<String>,
+    /// Motociclista a asignar (solo delivery abierto).
+    moto_id: Option<i64>,
+    /// True para quitar al motociclista asignado.
+    quitar_moto: Option<bool>,
+}
+
+#[derive(Deserialize)]
+struct MotoEntrada {
+    /// "salir", "llegar" o "entregar".
+    accion: Option<String>,
+    /// Precio de delivery propio (solo si el dueño lo permite).
+    precio: Option<i64>,
 }
 
 #[derive(Deserialize)]
 struct RegistroEntrada {
     nombre: String,
-    usuario: String,
     password: String,
+    #[serde(default)]
+    email: Option<String>,
     #[serde(default)]
     telefono: Option<String>,
 }
@@ -128,6 +195,7 @@ struct RegistroEntrada {
 struct PerfilPatch {
     nombre: Option<String>,
     telefono: Option<String>,
+    email: Option<String>,
     password: Option<String>,
 }
 
@@ -239,7 +307,10 @@ fn usuario_json(u: &UsuarioRow) -> Value {
         "rol": u.rol,
         "es_dueno": u.rol == "dueno",
         "es_cliente": u.rol == "cliente",
+        "es_motociclista": u.rol == "motociclista",
+        "es_root": u.rol == "root",
         "telefono": u.telefono,
+        "email": u.email,
         "activo": u.activo != 0,
         "permisos": permisos_de(u),
         "creado_en": u.creado_en
@@ -328,7 +399,14 @@ fn pedido_json(p: &PedidoRow, publico: bool) -> Value {
         "total": p.total,
         "estado": p.estado,
         "pago_estado": p.pago_estado,
-        "tiene_comprobante": p.pago_estado != "pendiente",
+        "pago_metodo": if p.pago_metodo.is_empty() { "qr" } else { p.pago_metodo.as_str() },
+        "envio": p.envio,
+        "paga_con": p.paga_con,
+        "recojo_hora": p.recojo_hora,
+        "moto_id": p.moto_id,
+        "moto_estado": p.moto_estado,
+        "moto_precio": p.moto_precio,
+        "tiene_comprobante": p.pago_metodo != "efectivo" && p.pago_estado != "pendiente",
         "creado_en": p.creado_en,
         "actualizado_en": p.actualizado_en
     });
@@ -443,6 +521,7 @@ async fn ensure_owner(env: &Env) -> Result<()> {
         .await?;
     }
     seed_productos(&db).await?;
+    roles::asegurar_root(env).await?;
     Ok(())
 }
 
@@ -478,7 +557,7 @@ async fn usuario_actual(
     };
     let db = env.d1("DB")?;
     let row: Option<UsuarioRow> = db
-        .prepare("SELECT id, nombre, usuario, pass_hash, rol, permisos, activo, creado_en, telefono FROM usuarios WHERE id = ?")
+        .prepare("SELECT id, nombre, usuario, pass_hash, rol, permisos, activo, creado_en, telefono, email FROM usuarios WHERE id = ?")
         .bind(&[JsValue::from_f64(claims.sub as f64)])?
         .first(None)
         .await?;
@@ -489,15 +568,48 @@ async fn usuario_actual(
     }
 }
 
+/// Igual que `usuario_actual`, pero exige el rol dueño (gestión y caja).
+pub(crate) async fn solo_dueno(
+    req: &Request,
+    env: &Env,
+) -> Result<std::result::Result<UsuarioRow, Response>> {
+    let usuario = match usuario_actual(req, env).await? {
+        Ok(u) => u,
+        Err(r) => return Ok(Err(r)),
+    };
+    if usuario.rol != "dueno" {
+        return Ok(Err(error_response(403, "Solo el dueño puede ver esta sección.")));
+    }
+    Ok(Ok(usuario))
+}
+
+/// Igual que `usuario_actual`, pero exige el rol root (plataforma).
+pub(crate) async fn solo_root(
+    req: &Request,
+    env: &Env,
+) -> Result<std::result::Result<UsuarioRow, Response>> {
+    let usuario = match usuario_actual(req, env).await? {
+        Ok(u) => u,
+        Err(r) => return Ok(Err(r)),
+    };
+    if usuario.rol != "root" {
+        return Ok(Err(error_response(
+            403,
+            "Solo el administrador de la plataforma puede ver esta sección.",
+        )));
+    }
+    Ok(Ok(usuario))
+}
+
 async fn pedido_por_codigo(db: &D1Database, codigo: &str) -> Result<Option<PedidoRow>> {
-    db.prepare("SELECT id, codigo, nombre, telefono, metodo, direccion, notas, items, total, estado, pago_estado, creado_en, actualizado_en, usuario_id FROM pedidos WHERE codigo = ?")
+    db.prepare("SELECT id, codigo, nombre, telefono, metodo, direccion, notas, items, total, estado, pago_estado, pago_metodo, envio, paga_con, recojo_hora, moto_id, moto_estado, moto_precio, creado_en, actualizado_en, usuario_id FROM pedidos WHERE codigo = ?")
         .bind(&[JsValue::from_str(codigo)])?
         .first(None)
         .await
 }
 
 async fn usuario_por_id(db: &D1Database, id: i64) -> Result<Option<UsuarioRow>> {
-    db.prepare("SELECT id, nombre, usuario, pass_hash, rol, permisos, activo, creado_en, telefono FROM usuarios WHERE id = ?")
+    db.prepare("SELECT id, nombre, usuario, pass_hash, rol, permisos, activo, creado_en, telefono, email FROM usuarios WHERE id = ?")
         .bind(&[JsValue::from_f64(id as f64)])?
         .first(None)
         .await
@@ -554,7 +666,7 @@ async fn get_menu(_req: Request, ctx: RouteContext<()>) -> Result<Response> {
     json_ok(&json!({
         "version": 2,
         "actualizado": base["actualizado"],
-        "negocio": base["negocio"],
+        "negocio": negocio::leer_negocio(&db).await?,
         "promociones": promociones,
         "productos": productos
     }))
@@ -586,7 +698,7 @@ async fn get_config(_req: Request, ctx: RouteContext<()>) -> Result<Response> {
     json_ok(&json!({
         "qr_disponible": qr_disponible,
         "pago_nota": nota.unwrap_or_default(),
-        "negocio": menu_value().get("negocio").cloned().unwrap_or(Value::Null)
+        "negocio": negocio::leer_negocio(&db).await?
     }))
 }
 
@@ -642,48 +754,86 @@ async fn crear_pedido(mut req: Request, ctx: RouteContext<()>) -> Result<Respons
     if body.items.is_empty() {
         return Ok(error_response(400, "Tu pedido está vacío."));
     }
-
-    let db = ctx.env.d1("DB")?;
-    let mut catalogo: HashMap<String, (String, i64, String)> = HashMap::new();
-    for p in listar_productos(&db).await? {
-        catalogo.insert(p.id.clone(), (p.nombre.clone(), p.precio, p.imagen.clone()));
+    let pago_metodo = body
+        .pago_metodo
+        .as_deref()
+        .unwrap_or("qr")
+        .trim()
+        .to_lowercase();
+    if pago_metodo != "qr" && pago_metodo != "efectivo" {
+        return Ok(error_response(400, "Elige pagar con QR o en efectivo."));
     }
-
-    // Agrupa cantidades respetando el orden de llegada
-    let mut orden: Vec<(String, i64)> = Vec::new();
-    for it in &body.items {
-        let cant = it.cantidad.clamp(1, 50);
-        if let Some(e) = orden.iter_mut().find(|(id, _)| id == &it.id) {
-            e.1 = (e.1 + cant).min(50);
-        } else {
-            orden.push((it.id.clone(), cant));
+    // La hora de recojo solo aplica al recojo; en delivery se ignora.
+    let recojo_hora = if metodo == "recojo" {
+        match checkout_reglas::validar_recojo_hora(body.recojo_hora.as_deref()) {
+            Ok(h) => h,
+            Err(msg) => return Ok(error_response(400, &msg)),
         }
-    }
+    } else {
+        None
+    };
 
+    // Arma las líneas con porciones y aditamentos (reglas de pedido_reglas.rs).
+    let db = ctx.env.d1("DB")?;
+    let productos = listar_productos(&db).await?;
+    let negocio = negocio::leer_negocio(&db).await?;
+    let reglas = pedido_reglas::ReglasPedido::desde_negocio(&negocio);
+    let lineas = match pedido_reglas::normalizar(&body.items, &productos, &reglas) {
+        Ok(l) => l,
+        Err(msg) => return Ok(error_response(400, &msg)),
+    };
     let mut items_json: Vec<Value> = Vec::new();
-    let mut total: i64 = 0;
-    for (id, cantidad) in &orden {
-        let Some((nombre_p, precio, imagen)) = catalogo.get(id) else {
-            return Ok(error_response(400, "Hay un producto que no existe en el menú."));
-        };
-        let subtotal = precio * cantidad;
-        total += subtotal;
+    let mut subtotal_items: i64 = 0;
+    for l in &lineas {
+        subtotal_items += l.subtotal;
         items_json.push(json!({
-            "id": id,
-            "nombre": nombre_p,
-            "precio": precio,
-            "cantidad": cantidad,
-            "subtotal": subtotal,
-            "imagen": imagen
+            "id": l.id,
+            "nombre": l.nombre,
+            "precio": l.precio,
+            "cantidad": l.cantidad,
+            "subtotal": l.subtotal,
+            "imagen": l.imagen,
+            "porciones": l.porciones,
+            "aditamentos": l.aditamentos
         }));
     }
+
+    // 2) Envío: solo en delivery; se calcula con las reglas del dueño.
+    let envio = if metodo == "delivery" {
+        let reglas_envio = checkout_reglas::ReglasEnvio::desde_negocio(&negocio);
+        let coords = match (
+            body.lat,
+            body.lng,
+            negocio["mapa"]["lat"].as_f64(),
+            negocio["mapa"]["lng"].as_f64(),
+        ) {
+            (Some(lat), Some(lng), Some(lat_local), Some(lng_local))
+                if (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lng) =>
+            {
+                Some(checkout_reglas::distancia_km(lat_local, lng_local, lat, lng))
+            }
+            _ => None,
+        };
+        reglas_envio.precio_para(coords)
+    } else {
+        0
+    };
+    let total = subtotal_items + envio;
 
     let kv = ctx.kv("KV")?;
     let codigo = random_code(8);
     let mut pago_estado = "pendiente";
     let mut estado = "esperando_pago";
+    let mut paga_con: Option<i64> = None;
 
-    if let Some(comp) = &body.comprobante {
+    if pago_metodo == "efectivo" {
+        // Efectivo: sin comprobante; el local confirma y cobra al entregar.
+        paga_con = match checkout_reglas::validar_efectivo(body.paga_con, total) {
+            Ok(m) => m,
+            Err(msg) => return Ok(error_response(400, &msg)),
+        };
+        estado = "por_confirmar";
+    } else if let Some(comp) = &body.comprobante {
         match decode_data_url(comp) {
             Ok(bytes) => {
                 kv.put_bytes(&format!("proof:{codigo}"), &bytes)?
@@ -696,7 +846,11 @@ async fn crear_pedido(mut req: Request, ctx: RouteContext<()>) -> Result<Respons
         }
     }
 
-    db.prepare("INSERT INTO pedidos (codigo, nombre, telefono, metodo, direccion, notas, items, total, estado, pago_estado, usuario_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    let paga_con_js = match paga_con {
+        Some(m) => JsValue::from_f64(m as f64),
+        None => JsValue::NULL,
+    };
+    db.prepare("INSERT INTO pedidos (codigo, nombre, telefono, metodo, direccion, notas, items, total, estado, pago_estado, pago_metodo, envio, paga_con, recojo_hora, usuario_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
         .bind(&[
             JsValue::from_str(&codigo),
             JsValue::from_str(&nombre),
@@ -708,6 +862,10 @@ async fn crear_pedido(mut req: Request, ctx: RouteContext<()>) -> Result<Respons
             JsValue::from_f64(total as f64),
             JsValue::from_str(estado),
             JsValue::from_str(pago_estado),
+            JsValue::from_str(&pago_metodo),
+            JsValue::from_f64(envio as f64),
+            paga_con_js,
+            js_opt(&recojo_hora),
             JsValue::from_f64(user.id as f64),
         ])?
         .run()
@@ -744,7 +902,7 @@ async fn mis_pedidos(req: Request, ctx: RouteContext<()>) -> Result<Response> {
     };
     let db = ctx.env.d1("DB")?;
     let res = db
-        .prepare("SELECT id, codigo, nombre, telefono, metodo, direccion, notas, items, total, estado, pago_estado, creado_en, actualizado_en, usuario_id FROM pedidos WHERE usuario_id = ? ORDER BY id DESC LIMIT 50")
+        .prepare("SELECT id, codigo, nombre, telefono, metodo, direccion, notas, items, total, estado, pago_estado, pago_metodo, envio, paga_con, recojo_hora, moto_id, moto_estado, moto_precio, creado_en, actualizado_en, usuario_id FROM pedidos WHERE usuario_id = ? ORDER BY id DESC LIMIT 50")
         .bind(&[JsValue::from_f64(user.id as f64)])?
         .all()
         .await?;
@@ -780,6 +938,12 @@ async fn subir_comprobante(mut req: Request, ctx: RouteContext<()>) -> Result<Re
     }
     if pedido.estado == "cancelado" {
         return Ok(error_response(400, "Este pedido está cancelado."));
+    }
+    if pedido.pago_metodo == "efectivo" {
+        return Ok(error_response(
+            400,
+            "Este pedido se paga en efectivo; no necesita comprobante.",
+        ));
     }
     let bytes = match decode_data_url(&body.imagen) {
         Ok(b) => b,
@@ -820,8 +984,8 @@ async fn login(mut req: Request, ctx: RouteContext<()>) -> Result<Response> {
     }
     let db = ctx.env.d1("DB")?;
     let row: Option<UsuarioRow> = db
-        .prepare("SELECT id, nombre, usuario, pass_hash, rol, permisos, activo, creado_en, telefono FROM usuarios WHERE lower(usuario) = ?")
-        .bind(&[JsValue::from_str(&usuario_in)])?
+        .prepare("SELECT id, nombre, usuario, pass_hash, rol, permisos, activo, creado_en, telefono, email FROM usuarios WHERE lower(usuario) = ? OR lower(email) = ?")
+        .bind(&[JsValue::from_str(&usuario_in), JsValue::from_str(&usuario_in)])?
         .first(None)
         .await?;
     let Some(user) = row else {
@@ -855,6 +1019,23 @@ fn validar_usuario_usuario(usuario: &str) -> std::result::Result<(), &'static st
     Ok(())
 }
 
+/// Valida un correo sencillo y lo devuelve en minúsculas.
+fn validar_email(email: &str) -> std::result::Result<String, &'static str> {
+    let e = email.trim().to_lowercase();
+    let partes: Vec<&str> = e.split('@').collect();
+    if e.len() < 5
+        || e.len() > 120
+        || partes.len() != 2
+        || partes[0].is_empty()
+        || partes[1].is_empty()
+        || !partes[1].contains('.')
+        || e.chars().any(|c| c.is_whitespace())
+    {
+        return Err("Escribe un correo válido.");
+    }
+    Ok(e)
+}
+
 fn telefono_limpio(t: &str) -> String {
     t.chars().filter(|c| c.is_ascii_digit() || *c == '+' || *c == ' ').collect::<String>().trim().to_string()
 }
@@ -879,42 +1060,61 @@ async fn registro(mut req: Request, ctx: RouteContext<()>) -> Result<Response> {
         Err(_) => return Ok(error_response(400, "Datos inválidos.")),
     };
     let nombre = body.nombre.trim().to_string();
-    let usuario = body.usuario.trim().to_lowercase();
-    let telefono = body.telefono.unwrap_or_default();
-    let telefono = telefono_limpio(&telefono);
+    let email = match validar_email(body.email.as_deref().unwrap_or("")) {
+        Ok(e) => e,
+        Err(m) => return Ok(error_response(400, m)),
+    };
+    let telefono = telefono_limpio(&body.telefono.unwrap_or_default());
     if nombre.len() < 2 {
         return Ok(error_response(400, "Escribe tu nombre."));
-    }
-    if let Err(msg) = validar_usuario_usuario(&usuario) {
-        return Ok(error_response(400, msg));
     }
     if body.password.len() < 4 {
         return Ok(error_response(400, "La contraseña debe tener al menos 4 caracteres."));
     }
-    if !telefono.is_empty() && telefono.chars().filter(|c| c.is_ascii_digit()).count() < 6 {
+    if telefono.chars().filter(|c| c.is_ascii_digit()).count() < 6 {
         return Ok(error_response(400, "Escribe un teléfono válido."));
     }
     let db = ctx.env.d1("DB")?;
+    let repetido: Option<i64> = db
+        .prepare("SELECT id FROM usuarios WHERE lower(email) = ?")
+        .bind(&[JsValue::from_str(&email)])?
+        .first(Some("id"))
+        .await?;
+    if repetido.is_some() {
+        return Ok(error_response(409, "Ese correo ya tiene una cuenta. Inicia sesión."));
+    }
+    // El usuario interno sale del correo; si ya existe se le agrega un sufijo.
+    let base: String = email
+        .split('@')
+        .next()
+        .unwrap_or("cliente")
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '_')
+        .take(18)
+        .collect();
+    let mut usuario = if base.len() < 3 { "cliente".to_string() } else { base };
     let existe: Option<i64> = db
         .prepare("SELECT id FROM usuarios WHERE lower(usuario) = ?")
         .bind(&[JsValue::from_str(&usuario)])?
         .first(Some("id"))
         .await?;
     if existe.is_some() {
-        return Ok(error_response(409, "Ese usuario ya existe. Prueba otro o inicia sesión."));
+        let corte = usuario.len().min(16);
+        usuario = format!("{}{}", &usuario[..corte], random_code(4).to_lowercase());
     }
     let hash = hash_password(&usuario, &body.password);
-    db.prepare("INSERT INTO usuarios (nombre, usuario, pass_hash, rol, permisos, activo, telefono) VALUES (?, ?, ?, 'cliente', '[]', 1, ?)")
+    db.prepare("INSERT INTO usuarios (nombre, usuario, pass_hash, rol, permisos, activo, telefono, email) VALUES (?, ?, ?, 'cliente', '[]', 1, ?, ?)")
         .bind(&[
             JsValue::from_str(&nombre),
             JsValue::from_str(&usuario),
             JsValue::from_str(&hash),
-            js_opt(&if telefono.is_empty() { None } else { Some(telefono) }),
+            JsValue::from_str(&telefono),
+            JsValue::from_str(&email),
         ])?
         .run()
         .await?;
     let row: Option<UsuarioRow> = db
-        .prepare("SELECT id, nombre, usuario, pass_hash, rol, permisos, activo, creado_en, telefono FROM usuarios WHERE lower(usuario) = ?")
+        .prepare("SELECT id, nombre, usuario, pass_hash, rol, permisos, activo, creado_en, telefono, email FROM usuarios WHERE lower(usuario) = ?")
         .bind(&[JsValue::from_str(&usuario)])?
         .first(None)
         .await?;
@@ -932,7 +1132,14 @@ async fn yo(req: Request, ctx: RouteContext<()>) -> Result<Response> {
         Ok(u) => u,
         Err(r) => return Ok(r),
     };
-    json_ok(&json!({ "usuario": usuario_json(&user), "acciones": acciones_json() }))
+    // El dueño ve todas las acciones; el empleado solo las que le dieron.
+    let permisos = permisos_de(&user);
+    let acciones: Vec<Value> = ACCIONES
+        .iter()
+        .filter(|(id, _)| user.rol == "dueno" || permisos.iter().any(|p| p == id))
+        .map(|(id, nombre)| json!({ "id": id, "nombre": nombre }))
+        .collect();
+    json_ok(&json!({ "usuario": usuario_json(&user), "acciones": acciones }))
 }
 
 async fn actualizar_perfil(mut req: Request, ctx: RouteContext<()>) -> Result<Response> {
@@ -947,6 +1154,7 @@ async fn actualizar_perfil(mut req: Request, ctx: RouteContext<()>) -> Result<Re
     let db = ctx.env.d1("DB")?;
     let mut nombre = user.nombre.clone();
     let mut telefono = user.telefono.clone();
+    let mut email = user.email.clone();
     let mut hash = user.pass_hash.clone();
     if let Some(n) = &body.nombre {
         let n = n.trim();
@@ -962,6 +1170,22 @@ async fn actualizar_perfil(mut req: Request, ctx: RouteContext<()>) -> Result<Re
         }
         telefono = if t.is_empty() { None } else { Some(t) };
     }
+    // Por ahora el correo se cambia directo; con SMTP se pedirá un código.
+    if let Some(correo) = &body.email {
+        let nuevo = match validar_email(correo) {
+            Ok(e) => e,
+            Err(m) => return Ok(error_response(400, m)),
+        };
+        let repetido: Option<i64> = db
+            .prepare("SELECT id FROM usuarios WHERE lower(email) = ? AND id != ?")
+            .bind(&[JsValue::from_str(&nuevo), JsValue::from_f64(user.id as f64)])?
+            .first(Some("id"))
+            .await?;
+        if repetido.is_some() {
+            return Ok(error_response(409, "Ese correo ya está en uso."));
+        }
+        email = Some(nuevo);
+    }
     if let Some(p) = &body.password {
         if !p.is_empty() {
             if p.len() < 4 {
@@ -970,11 +1194,12 @@ async fn actualizar_perfil(mut req: Request, ctx: RouteContext<()>) -> Result<Re
             hash = hash_password(&user.usuario, p);
         }
     }
-    db.prepare("UPDATE usuarios SET nombre = ?, telefono = ?, pass_hash = ? WHERE id = ?")
+    db.prepare("UPDATE usuarios SET nombre = ?, telefono = ?, pass_hash = ?, email = ? WHERE id = ?")
         .bind(&[
             JsValue::from_str(&nombre),
             js_opt(&telefono),
             JsValue::from_str(&hash),
+            js_opt(&email),
             JsValue::from_f64(user.id as f64),
         ])?
         .run()
@@ -997,7 +1222,7 @@ async fn admin_pedidos(req: Request, ctx: RouteContext<()>) -> Result<Response> 
     }
     let db = ctx.env.d1("DB")?;
     let res = db
-        .prepare("SELECT id, codigo, nombre, telefono, metodo, direccion, notas, items, total, estado, pago_estado, creado_en, actualizado_en, usuario_id FROM pedidos ORDER BY id DESC LIMIT 200")
+        .prepare("SELECT id, codigo, nombre, telefono, metodo, direccion, notas, items, total, estado, pago_estado, pago_metodo, envio, paga_con, recojo_hora, moto_id, moto_estado, moto_precio, creado_en, actualizado_en, usuario_id FROM pedidos ORDER BY id DESC LIMIT 200")
         .all()
         .await?;
     let rows: Vec<PedidoRow> = res.results()?;
@@ -1030,6 +1255,9 @@ async fn admin_patch_pedido(mut req: Request, ctx: RouteContext<()>) -> Result<R
     let mut nueva_direccion = pedido.direccion.clone();
     let mut nuevas_notas = pedido.notas.clone();
     let mut cambio_datos = false;
+    let mut nuevo_moto_id = pedido.moto_id;
+    let mut nuevo_moto_estado = pedido.moto_estado.clone();
+    let mut cambio_moto = false;
 
     if body.nombre.is_some() || body.telefono.is_some() || body.direccion.is_some() || body.notas.is_some() {
         if !puede(&user, "pedidos.gestionar") {
@@ -1067,13 +1295,21 @@ async fn admin_patch_pedido(mut req: Request, ctx: RouteContext<()>) -> Result<R
         match pe.as_str() {
             "confirmado" => {
                 nuevo_pago = "confirmado".into();
-                if nuevo_estado == "esperando_pago" || nuevo_estado == "pago_en_revision" {
+                if nuevo_estado == "esperando_pago"
+                    || nuevo_estado == "pago_en_revision"
+                    || nuevo_estado == "por_confirmar"
+                {
                     nuevo_estado = "confirmado".into();
                 }
             }
             "rechazado" => {
                 nuevo_pago = "rechazado".into();
-                nuevo_estado = "esperando_pago".into();
+                // En efectivo no hay comprobante que rehacer: se cancela.
+                nuevo_estado = if pedido.pago_metodo == "efectivo" {
+                    "cancelado".into()
+                } else {
+                    "esperando_pago".into()
+                };
             }
             _ => return Ok(error_response(400, "Estado de pago no válido.")),
         }
@@ -1091,11 +1327,48 @@ async fn admin_patch_pedido(mut req: Request, ctx: RouteContext<()>) -> Result<R
         cambio = true;
     }
 
-    if !cambio && !cambio_datos {
+    // Motociclista asignado: solo pedidos de delivery abiertos.
+    if body.moto_id.is_some() || body.quitar_moto == Some(true) {
+        if !puede(&user, "pedidos.gestionar") {
+            return Ok(error_response(403, "No tienes permiso para asignar pedidos."));
+        }
+        if pedido.metodo != "delivery" {
+            return Ok(error_response(
+                400,
+                "Solo los pedidos de delivery se asignan a un motociclista.",
+            ));
+        }
+        if pedido.estado == "cancelado" || pedido.estado == "entregado" {
+            return Ok(error_response(400, "Ese pedido ya está cerrado."));
+        }
+        if body.quitar_moto == Some(true) {
+            nuevo_moto_id = None;
+            nuevo_moto_estado = String::new();
+        } else if let Some(mid) = body.moto_id {
+            let Some(moto) = usuario_por_id(&db, mid).await? else {
+                return Ok(error_response(404, "Ese motociclista no existe."));
+            };
+            if moto.rol != "motociclista" || moto.activo == 0 {
+                return Ok(error_response(400, "Elige un motociclista activo."));
+            }
+            if nuevo_moto_id != Some(mid) {
+                nuevo_moto_id = Some(mid);
+                nuevo_moto_estado = "asignado".into();
+            }
+        }
+        cambio_moto = true;
+    }
+
+    if !cambio && !cambio_datos && !cambio_moto {
         return Ok(error_response(400, "No indicaste qué cambiar."));
     }
 
-    db.prepare("UPDATE pedidos SET estado = ?, pago_estado = ?, nombre = ?, telefono = ?, direccion = ?, notas = ?, actualizado_en = datetime('now') WHERE codigo = ?")
+    let moto_id_js = match nuevo_moto_id {
+        Some(id) => JsValue::from_f64(id as f64),
+        None => JsValue::NULL,
+    };
+    // pago_confirmado_en se fija la primera vez que el pago pasa a confirmado (lo usa la caja).
+    db.prepare("UPDATE pedidos SET estado = ?, pago_estado = ?, nombre = ?, telefono = ?, direccion = ?, notas = ?, moto_id = ?, moto_estado = ?, actualizado_en = datetime('now'), pago_confirmado_en = CASE WHEN ? = 'confirmado' AND pago_confirmado_en IS NULL THEN datetime('now') ELSE pago_confirmado_en END WHERE codigo = ?")
         .bind(&[
             JsValue::from_str(&nuevo_estado),
             JsValue::from_str(&nuevo_pago),
@@ -1103,6 +1376,9 @@ async fn admin_patch_pedido(mut req: Request, ctx: RouteContext<()>) -> Result<R
             JsValue::from_str(&nuevo_telefono),
             js_opt(&nueva_direccion),
             js_opt(&nuevas_notas),
+            moto_id_js,
+            JsValue::from_str(&nuevo_moto_estado),
+            JsValue::from_str(&nuevo_pago),
             JsValue::from_str(&codigo),
         ])?
         .run()
@@ -1157,6 +1433,134 @@ async fn admin_comprobante(req: Request, ctx: RouteContext<()>) -> Result<Respon
         Some(bytes) => image_response(bytes),
         None => Ok(error_response(404, "Ese pedido no tiene comprobante.")),
     }
+}
+
+// ---------- Cocina y motociclista (Fase 5) ----------
+
+/// GET /api/admin/motos: motociclistas activos para asignar pedidos.
+async fn admin_motos(req: Request, ctx: RouteContext<()>) -> Result<Response> {
+    let user = match usuario_actual(&req, &ctx.env).await? {
+        Ok(u) => u,
+        Err(r) => return Ok(r),
+    };
+    if !puede(&user, "pedidos.gestionar") {
+        return Ok(error_response(403, "No tienes permiso para asignar pedidos."));
+    }
+    let db = ctx.env.d1("DB")?;
+    let res = db
+        .prepare("SELECT id, nombre, usuario, pass_hash, rol, permisos, activo, creado_en, telefono, email FROM usuarios WHERE rol = 'motociclista' AND activo = 1 ORDER BY nombre ASC")
+        .all()
+        .await?;
+    let rows: Vec<UsuarioRow> = res.results()?;
+    let motos: Vec<Value> = rows
+        .iter()
+        .map(|u| json!({ "id": u.id, "nombre": u.nombre, "telefono": u.telefono }))
+        .collect();
+    json_ok(&json!({ "motos": motos }))
+}
+
+/// GET /api/moto/pedidos: pedidos de delivery asignados al motociclista.
+async fn moto_pedidos(req: Request, ctx: RouteContext<()>) -> Result<Response> {
+    let user = match usuario_actual(&req, &ctx.env).await? {
+        Ok(u) => u,
+        Err(r) => return Ok(r),
+    };
+    if user.rol != "motociclista" {
+        return Ok(error_response(403, "Solo el motociclista ve sus pedidos."));
+    }
+    let db = ctx.env.d1("DB")?;
+    let res = db
+        .prepare("SELECT id, codigo, nombre, telefono, metodo, direccion, notas, items, total, estado, pago_estado, pago_metodo, envio, paga_con, recojo_hora, moto_id, moto_estado, moto_precio, creado_en, actualizado_en, usuario_id FROM pedidos WHERE moto_id = ? AND metodo = 'delivery' AND estado != 'cancelado' ORDER BY id DESC LIMIT 50")
+        .bind(&[JsValue::from_f64(user.id as f64)])?
+        .all()
+        .await?;
+    let rows: Vec<PedidoRow> = res.results()?;
+    let pedidos: Vec<Value> = rows.iter().map(|p| pedido_json(p, true)).collect();
+    json_ok(&json!({ "pedidos": pedidos }))
+}
+
+/// PATCH /api/moto/pedidos/:codigo: avance (salir/llegar/entregar) y precio.
+async fn moto_accion(mut req: Request, ctx: RouteContext<()>) -> Result<Response> {
+    let user = match usuario_actual(&req, &ctx.env).await? {
+        Ok(u) => u,
+        Err(r) => return Ok(r),
+    };
+    if user.rol != "motociclista" {
+        return Ok(error_response(
+            403,
+            "Solo el motociclista puede actualizar sus pedidos.",
+        ));
+    }
+    let Some(codigo) = ctx.param("codigo").cloned() else {
+        return Ok(error_response(400, "Código inválido."));
+    };
+    let body: MotoEntrada = match req.json().await {
+        Ok(b) => b,
+        Err(_) => return Ok(error_response(400, "Datos inválidos.")),
+    };
+    let db = ctx.env.d1("DB")?;
+    let Some(pedido) = pedido_por_codigo(&db, &codigo).await? else {
+        return Ok(error_response(404, "Pedido no encontrado."));
+    };
+    if pedido.moto_id != Some(user.id) {
+        return Ok(error_response(403, "Este pedido no está asignado a ti."));
+    }
+    if pedido.estado == "cancelado" {
+        return Ok(error_response(400, "Este pedido está cancelado."));
+    }
+    let mut nuevo_estado = pedido.estado.clone();
+    let mut nuevo_moto_estado = pedido.moto_estado.clone();
+    let mut nuevo_precio = pedido.moto_precio;
+    let mut cambio = false;
+
+    if let Some(precio) = body.precio {
+        let negocio = negocio::leer_negocio(&db).await?;
+        if !negocio["moto_precio_activo"].as_bool().unwrap_or(true) {
+            return Ok(error_response(
+                403,
+                "El dueño no habilitó el precio de delivery propio.",
+            ));
+        }
+        match moto_reglas::validar_precio_moto(precio) {
+            Ok(p) => {
+                nuevo_precio = Some(p);
+                cambio = true;
+            }
+            Err(msg) => return Ok(error_response(400, msg)),
+        }
+    }
+    if let Some(accion) = body.accion.as_deref() {
+        let accion = accion.trim().to_lowercase();
+        match moto_reglas::transicion_moto(&pedido.estado, &pedido.moto_estado, &accion) {
+            Ok((e, me)) => {
+                nuevo_estado = e.to_string();
+                nuevo_moto_estado = me.to_string();
+                cambio = true;
+            }
+            Err(msg) => return Ok(error_response(400, msg)),
+        }
+    }
+    if !cambio {
+        return Ok(error_response(400, "No indicaste qué cambiar."));
+    }
+
+    let precio_js = match nuevo_precio {
+        Some(p) => JsValue::from_f64(p as f64),
+        None => JsValue::NULL,
+    };
+    db.prepare("UPDATE pedidos SET estado = ?, moto_estado = ?, moto_precio = ?, actualizado_en = datetime('now') WHERE codigo = ?")
+        .bind(&[
+            JsValue::from_str(&nuevo_estado),
+            JsValue::from_str(&nuevo_moto_estado),
+            precio_js,
+            JsValue::from_str(&codigo),
+        ])?
+        .run()
+        .await?;
+    let Some(actualizado) = pedido_por_codigo(&db, &codigo).await? else {
+        return Ok(error_response(404, "Pedido no encontrado."));
+    };
+    json_ok(&json!({ "pedido": pedido_json(&actualizado, true) }))
 }
 
 // ---------- Admin: QR y ajustes ----------
@@ -1245,7 +1649,7 @@ async fn admin_listar_usuarios(req: Request, ctx: RouteContext<()>) -> Result<Re
     }
     let db = ctx.env.d1("DB")?;
     let res = db
-        .prepare("SELECT id, nombre, usuario, pass_hash, rol, permisos, activo, creado_en, telefono FROM usuarios ORDER BY id ASC")
+        .prepare("SELECT id, nombre, usuario, pass_hash, rol, permisos, activo, creado_en, telefono, email FROM usuarios WHERE rol != 'root' ORDER BY id ASC")
         .all()
         .await?;
     let rows: Vec<UsuarioRow> = res.results()?;
@@ -1268,9 +1672,8 @@ async fn admin_crear_usuario(mut req: Request, ctx: RouteContext<()>) -> Result<
     let nombre = body.nombre.trim().to_string();
     let usuario = body.usuario.trim().to_lowercase();
     let password = body.password;
-    let rol = match body.rol.as_deref().unwrap_or("empleado") {
-        "cliente" => "cliente",
-        _ => "empleado",
+    let Some(rol) = roles::rol_creable(body.rol.as_deref()) else {
+        return Ok(error_response(400, "Ese rol no se puede asignar."));
     };
     let telefono = telefono_limpio(&body.telefono.unwrap_or_default());
     let telefono = if telefono.is_empty() { None } else { Some(telefono) };
@@ -1311,7 +1714,7 @@ async fn admin_crear_usuario(mut req: Request, ctx: RouteContext<()>) -> Result<
         .run()
         .await?;
     let row: Option<UsuarioRow> = db
-        .prepare("SELECT id, nombre, usuario, pass_hash, rol, permisos, activo, creado_en, telefono FROM usuarios WHERE lower(usuario) = ?")
+        .prepare("SELECT id, nombre, usuario, pass_hash, rol, permisos, activo, creado_en, telefono, email FROM usuarios WHERE lower(usuario) = ?")
         .bind(&[JsValue::from_str(&usuario)])?
         .first(None)
         .await?;
@@ -1342,6 +1745,9 @@ async fn admin_editar_usuario(mut req: Request, ctx: RouteContext<()>) -> Result
     };
     if actual.rol == "dueno" {
         return Ok(error_response(400, "El dueño no se puede modificar aquí."));
+    }
+    if roles::es_rol_plataforma(&actual.rol) {
+        return Ok(error_response(400, "Ese usuario es de la plataforma."));
     }
     let mut nombre = actual.nombre.clone();
     let mut hash = actual.pass_hash.clone();
@@ -1418,6 +1824,9 @@ async fn admin_borrar_usuario(req: Request, ctx: RouteContext<()>) -> Result<Res
     };
     if actual.rol == "dueno" {
         return Ok(error_response(400, "El dueño no se puede borrar."));
+    }
+    if roles::es_rol_plataforma(&actual.rol) {
+        return Ok(error_response(400, "Ese usuario es de la plataforma."));
     }
     db.prepare("DELETE FROM usuarios WHERE id = ?")
         .bind(&[JsValue::from_f64(id as f64)])?
@@ -1663,9 +2072,32 @@ fn router() -> Router<'static, ()> {
         .patch_async("/api/admin/orders/:codigo", admin_patch_pedido)
         .delete_async("/api/admin/orders/:codigo", admin_borrar_pedido)
         .get_async("/api/admin/orders/:codigo/comprobante", admin_comprobante)
+        .get_async("/api/admin/motos", admin_motos)
+        .get_async("/api/moto/pedidos", moto_pedidos)
+        .patch_async("/api/moto/pedidos/:codigo", moto_accion)
+        .post_async("/api/reportes", reportes::crear)
+        .get_async("/api/reportes/mios", reportes::mios)
+        .get_async("/api/root/reportes", reportes::listar)
+        .patch_async("/api/root/reportes/:id", reportes::actualizar)
+        .get_async("/api/root/resumen", root::resumen)
+        .get_async("/api/root/usuarios", root_usuarios::usuarios)
+        .patch_async("/api/root/usuarios/:id", root_usuarios::cambiar_usuario)
+        .get_async("/api/admin/gestion", gestion::resumen)
+        .get_async("/api/admin/egresos", egresos::listar)
+        .post_async("/api/admin/egresos", egresos::crear)
+        .put_async("/api/admin/egresos/:id", egresos::actualizar)
+        .delete_async("/api/admin/egresos/:id", egresos::borrar)
+        .get_async("/api/admin/caja", caja::estado)
+        .post_async("/api/admin/caja/abrir", caja::abrir)
+        .post_async("/api/admin/caja/cerrar", caja::cerrar)
         .post_async("/api/admin/qr", admin_subir_qr)
         .delete_async("/api/admin/qr", admin_borrar_qr)
         .put_async("/api/admin/settings", admin_guardar_ajustes)
+        .put_async("/api/admin/negocio", negocio::admin_guardar_negocio)
+        .get_async("/api/ubicaciones", ubicaciones::listar)
+        .post_async("/api/ubicaciones", ubicaciones::crear)
+        .patch_async("/api/ubicaciones/:id", ubicaciones::editar)
+        .delete_async("/api/ubicaciones/:id", ubicaciones::borrar)
         .post_async("/api/admin/products", admin_crear_producto)
         .patch_async("/api/admin/products/:id", admin_editar_producto)
         .delete_async("/api/admin/products/:id", admin_borrar_producto)

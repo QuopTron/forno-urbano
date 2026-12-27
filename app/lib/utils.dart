@@ -112,13 +112,13 @@ void showToast(BuildContext context, String message, {bool error = false}) {
   messenger
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(
-      backgroundColor: error ? const Color(0xFFB71C1C) : const Color(0xFF1F1412),
+      backgroundColor: error ? const Color(0xFF000000) : const Color(0xFF222222),
       duration: const Duration(seconds: 3),
       content: Row(
         children: [
           Icon(
             error ? Icons.error_outline_rounded : Icons.check_circle_rounded,
-            color: error ? const Color(0xFFFFCDD2) : const Color(0xFF69F0AE),
+            color: Colors.white,
             size: 20,
           ),
           const SizedBox(width: 10),

@@ -41,7 +41,9 @@ async function main() {
 
   const menu = await api("/api/menu");
   const totalProductos = menu.data.productos?.length;
-  check("menu con productos y promo slice", menu.status === 200 && totalProductos >= 8 && menu.data.promociones?.length >= 1, `${totalProductos} productos`);
+  check("menu con productos y promo slice", menu.status === 200 && totalProductos >= 6 && menu.data.promociones?.length >= 1, `${totalProductos} productos`);
+  const precioDe = (id) => menu.data.productos?.find((p) => p.id === id)?.precio ?? 0;
+  const totalEsperado = precioDe("coqueta") + precioDe("atrevida");
 
   const cfgInicial = await api("/api/config");
   const notaInicial = cfgInicial.data.pago_nota ?? "";
@@ -108,7 +110,7 @@ async function main() {
       notas: "Prueba automatica",
     },
   });
-  check("cliente crea pedido", pedido.status === 201 && pedido.data.pedido?.total === 145, `total=${pedido.data.pedido?.total} estado=${pedido.data.pedido?.estado}`);
+  check("cliente crea pedido", pedido.status === 201 && totalEsperado > 0 && pedido.data.pedido?.total === totalEsperado, `total=${pedido.data.pedido?.total} esperado=${totalEsperado} estado=${pedido.data.pedido?.estado}`);
   const codigo = pedido.data.pedido?.codigo;
   if (!codigo) process.exit(1);
 
