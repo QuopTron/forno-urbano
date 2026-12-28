@@ -1,14 +1,31 @@
-// Limpia la copia vieja que guardo el navegador y quita este service worker.
-// La app ya no usa cache offline: siempre carga la version nueva del servidor.
-self.addEventListener('install', function () { self.skipWaiting(); });
-self.addEventListener('activate', function (event) {
-  event.waitUntil((async function () {
-    try {
-      var keys = await caches.keys();
-      await Promise.all(keys.map(function (k) { return caches.delete(k); }));
-      await self.registration.unregister();
-      var clientes = await self.clients.matchAll({ type: 'window' });
-      clientes.forEach(function (c) { c.navigate(c.url); });
-    } catch (e) {}
-  })());
+'use strict';
+
+self.addEventListener('install', () => {
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    (async () => {
+      try {
+        await self.registration.unregister();
+      } catch (e) {
+        console.warn('Failed to unregister the service worker:', e);
+      }
+
+      try {
+        const clients = await self.clients.matchAll({
+          type: 'window',
+        });
+        // Reload clients to ensure they are not using the old service worker.
+        clients.forEach((client) => {
+          if (client.url && 'navigate' in client) {
+            client.navigate(client.url);
+          }
+        });
+      } catch (e) {
+        console.warn('Failed to navigate some service worker clients:', e);
+      }
+    })()
+  );
 });

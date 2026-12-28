@@ -1,5 +1,6 @@
 //! Rutas /api/root/usuarios: root lista las cuentas de la plataforma
-//! y puede activarlas o desactivarlas (nunca la cuenta root).
+//! y puede activarlas o desactivarlas. No toca la cuenta root ni la
+//! del dueño: el negocio no es parte de la plataforma.
 
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -82,6 +83,9 @@ pub async fn cambiar_usuario(mut req: Request, ctx: RouteContext<()>) -> Result<
     };
     if usuario.rol == "root" || usuario.id == yo.id {
         return Ok(error_response(400, "No puedes cambiar la cuenta root."));
+    }
+    if usuario.rol == "dueno" {
+        return Ok(error_response(400, "No puedes cambiar la cuenta del dueño."));
     }
     let activo = if body.activo { 1 } else { 0 };
     db.prepare("UPDATE usuarios SET activo = ? WHERE id = ?")

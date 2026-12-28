@@ -20,6 +20,15 @@
   <title>Forno Urbano · Pizzas Artesanales</title>
   <link rel="manifest" href="manifest.json">
 
+  <!-- Precarga: la app arranca antes y las fuentes no cambian a mitad de carga. -->
+  <link rel="preload" href="main.dart.js" as="script">
+  <link rel="preload" href="canvaskit/canvaskit.wasm" as="fetch"
+        type="application/wasm" crossorigin="anonymous">
+  <link rel="preload" href="assets/assets/fonts/Fraunces-SemiBold.ttf"
+        as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="assets/assets/fonts/Karla-Regular.ttf"
+        as="font" type="font/ttf" crossorigin>
+
   <style>
     html, body { background: #FFFFFF; margin: 0; }
     #carga {

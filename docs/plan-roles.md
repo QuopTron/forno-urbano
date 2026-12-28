@@ -174,3 +174,65 @@ Confirmado: los 4 roles del negocio son cliente, dueño, empleado y motociclista
 - Comprobado contra producción: `/api/menu` responde 200; `/api/reportes/mios`, `/api/root/resumen` y `POST /api/reportes` responden 401 sin sesión; `/api/auth/register` responde 400 con datos vacíos.
 - Segundo despliegue con los egresos editables: Worker versión `162817bf-8593-4262-b43f-d462d11ad3c5` y sitio nuevo en Pages.
 - Sitio estático (`web/`) publicado en Cloudflare Pages, proyecto `fornourbano` (https://fornourbano.pages.dev), rama `main`; la versión en línea ya incluye la fase 1C y "Mis reportes" y apunta a la API de producción.
+
+### Carta con pizzas flotantes (hecho, 27 dic 2026)
+- Se quitó el recuadro gris de cada pizza en la carta pública (`home_page.dart`, `_PizzaRow`) y en el menú del cliente con sesión (`plato_cliente.dart`). El visor 3D ya tenía fondo transparente, así que la pizza queda flotando sobre el negro; detrás va solo un resplandor tenue.
+- Publicado en https://fornourbano.pages.dev (despliegue `01f93289`); `main.dart.js` en línea con MD5 `6a59666724b75e0ae68f84aebfa351aa`.
+- Verificado con capturas en Chrome limpio a 1000 y 500 px de ancho: las 7 pizzas se ven completas y sin recuadro.
+
+### Carta ordenada y porciones por sabor (hecho, 27 dic 2026)
+- La carta pasa a dos columnas desde 880 px de ancho; en celular queda una columna. Todas las filas van con la foto a la izquierda, sin alternar lados (`_MenuSection`, `_PizzaRow`).
+- La barra superior ya no es semitransparente al bajar: el texto del hero se veía detrás de ella.
+- Nuevo widget `slice_strip.dart`: fila con la porción de los 7 sabores y el precio del slice.
+- El visor 3D en modo tarjeta entra entero, con aire alrededor (`viewer.html`, `_versionVisor = '10'`). Si el visor no avisa que cargó en 4 s, la app lo recarga una vez.
+- Hawaiana y Margarita faltaban en la base D1 (el seed solo corre con la tabla vacía). Se insertaron con `orden` 2 y 3 y los ingredientes en formato JSON. La API ya devuelve las 7 pizzas.
+- Publicado en https://fornourbano.pages.dev (despliegue `f700a64b`).
+
+### Costos y ganancia bruta por pizza (hecho, 28 dic 2026)
+- El panel del dueño tiene una cuarta pestaña, **Costos**, en Gestión (`costos_pizzas.dart`).
+- Muestra por pizza el precio de venta, el costo de ingredientes, la ganancia bruta y el margen en por ciento. Arriba van los totales de una unidad de cada pizza: Bs 550,00 de venta, Bs 248,72 de costo y Bs 301,28 de ganancia.
+- Los costos están escritos en el código como constantes. No se editan desde la app.
+- Falta el precio del kilo de tomate para la Criolla. La albahaca de la Margarita está estimada.
+- Gas, luz y mano de obra no están incluidos: por eso es ganancia bruta.
+- Publicado en https://fornourbano.pages.dev (despliegue `efb070d9`).
+
+### Root solo plataforma, sin datos del negocio (hecho, 28 dic 2026)
+- `GET /api/root/resumen` ya no devuelve pedidos, ventas ni el nombre del negocio. Solo usuarios por rol y reportes por estado (`backend/src/root.rs`).
+- Root ya no puede activar ni desactivar la cuenta del dueño (`backend/src/root_usuarios.rs`). Solo protege antes la cuenta root.
+- La vista `root_resumen.dart` quita las filas de Pedidos y Ventas; el modelo `root_resumen_modelos.dart` deja de leer esos campos.
+- El rol root no tiene rutas de pedidos, productos, caja, egresos ni negocio: esas rutas responden 403.
+- Pruebas CRUD actualizadas: el resumen de root no debe traer `pedidos` ni `negocio`, y desactivar al dueño debe dar 400. Suite completa: 77 ok.
+
+### Carta con estilo cálido y artesanal (hecho, 28 dic 2026)
+- Tipografía nueva en toda la app: **Fraunces** (serif) para títulos y **Karla** (sans) para texto. Archivos en `app/assets/fonts/`, declarados en `pubspec.yaml`; `theme.dart` suma `Brand.serif`, `Brand.sans` y `Brand.titulo(...)`.
+- Portada: el nombre va en serif grande, la bajada en cursiva serif y el antetítulo en mayúsculas espaciadas.
+- Carta: el precio va a la derecha del nombre, como carta de restaurante; los ingredientes quedan en gris suave.
+- Cambiados: barra superior, títulos de sección, “Sobre nosotros” (historia en serif), pasos de “¿Cómo pedir?”, pie, cabecera del cliente, platos del cliente y la franja de porciones (nombres en cursiva).
+- Revisado con capturas con scroll en PC (1400 px) y celular (390 px). Las capturas sin scroll no muestran la carta: los bloques aparecen al bajar.
+- Pendiente: publicar en Pages (no se desplegó) y revisar la vista del cliente con sesión.
+
+### Carta en celular con más aire y panel en serif (hecho, 28 dic 2026)
+- Carta del cliente en celular (`plato_cliente.dart` en modo compacto): 15 px entre la pizza y el texto, 7 px entre el nombre y los ingredientes, 13 px antes del precio, ingredientes en 12 px con alto 1.55 y precio en 19 px.
+- La lista del celular (`menu_cliente.dart`) suma aire: 18 px arriba y 16 px entre platos.
+- El título del panel del dueño pasa a la serif de la marca (`admin_dialogs.dart`).
+- Revisado con capturas: vista del cliente con sesión en celular (390 px) y PC (1400 px, dos columnas) y panel del dueño en PC con la pestaña Pedidos. Se usó la API local en el puerto 8789 y un token de prueba en `localStorage`, porque la contraseña real de producción es un secreto de Cloudflare.
+- Publicado en https://fornourbano.pages.dev (despliegue `da5eeb86`).
+
+### Portada en diapositivas, carta alternada y contactos (hecho, 28 dic 2026)
+- La portada de inicio ahora es un carrusel de tres diapositivas que cambia cada 7 s: marca, pizza del día e historia. Se pausa con el mouse, se cambia con los puntos o con un deslizamiento lateral (`portada_slides.dart`, `portada_paneles.dart`, `portada_pizza.dart`, `portada_historia.dart`, `portada_desliza.dart`). El fondo del horno no cambia entre diapositivas.
+- Diapositiva 2: la pizza destacada va en 3D a 300 px en PC y 210 px en celular, sin recuadro ni recorte.
+- Diapositiva 3: usa la historia del negocio que ya viene de la API.
+- Carta pública: se quitó la grilla de dos columnas. Ahora es una fila ancha por pizza, con la pizza y el texto alternando de lado. La pizza mide 244 px en PC, 152 en tablet y 118 en celular. El precio queda junto al nombre.
+- Vista del cliente en PC: cabecera centrada con el título en 46 px y una línea fina; carta de 900 px con filas alternadas, pizza de 210 px en PC y 124 px en celular. El precio y el botón "Agregar" quedan juntos.
+- Contactos: se agregó Facebook (https://www.facebook.com/p/Forno-Urbano-61591354356477/) al pie y a "Sobre nosotros" (`openFacebook` en `utils.dart`). El WhatsApp se muestra con el código del país: +591 57884267.
+- En celular, la portada ya no muestra el botón de sesión: queda en la barra superior, así los dos botones principales van en una línea.
+- Revisado con capturas en PC (1400 px) y celular (390 px), con y sin sesión. En las capturas sin GPU el visor 3D no corre y se ve la foto; el tamaño del 3D hay que verlo en un navegador normal.
+- Publicado en https://fornourbano.pages.dev (despliegue `8b18c9e9`).
+
+### Una sola slice que rota y arranque más liviano (hecho, 28 dic 2026)
+- La franja de siete porciones se quitó. Ahora la promo muestra una sola slice grande en un círculo, con el nombre en serif, el precio, el sabor actual en cursiva y el botón para agregarla. Cambia de sabor cada 3,5 s con un fundido. Si el dueño sube una foto propia del slice, se usa esa y no rota.
+- Siempre rota las siete fotos de porción (Coqueta, Hawaiana, Margarita, Atrevida, Deliciosa, Carnívora y Criolla). No usa `producto.imagen`, porque en producción ese campo apunta a la pizza entera (atrevida.jpg).
+- Se borró `slice_strip.dart`.
+- Rendimiento web: cada visor 3D de la carta se crea cuando la fila está a menos de una pantalla y media (`_PizzaRow` con `ScrollController`). Antes se creaban los siete al abrir el inicio. El horno de la portada ya se pausaba al salir de pantalla.
+- `app/web/index.html` precarga `main.dart.js`, `canvaskit.wasm` y las dos fuentes de la marca para que el arranque sea más rápido.
+- Publicado en https://fornourbano.pages.dev (despliegue `132a8ba0`). Commit del rediseño en el repositorio local.

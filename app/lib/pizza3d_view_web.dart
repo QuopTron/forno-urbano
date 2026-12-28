@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:js_interop';
 import 'dart:ui_web' as ui_web;
 
@@ -7,7 +8,7 @@ import 'package:web/web.dart' as web;
 int _contador = 0;
 
 /// Subir cuando cambie viewer.html o sus datos para saltar la cache vieja.
-const _versionVisor = '6';
+const _versionVisor = '10';
 
 Widget construirVisorPizza3d(
   String id, {
@@ -42,6 +43,8 @@ class _VisorPizza3dWebState extends State<_VisorPizza3dWeb> {
   late final String _tipoVista;
   late final JSFunction _escuchar;
   web.HTMLIFrameElement? _iframe;
+  Timer? _reintento;
+  bool _listo = false;
 
   @override
   void initState() {
@@ -68,9 +71,21 @@ class _VisorPizza3dWebState extends State<_VisorPizza3dWeb> {
     // El visor avisa cuando terminó de cargar para mandarle lo elegido.
     _escuchar = ((web.Event evento) {
       final datos = (evento as web.MessageEvent).data.dartify();
-      if (datos is Map && datos['tipo'] == 'pizza3d-listo') _enviar();
+      if (datos is Map && datos['tipo'] == 'pizza3d-listo') {
+        if (datos['id'] == widget.id) {
+          _listo = true;
+          _reintento?.cancel();
+        }
+        _enviar();
+      }
     }).toJS;
     web.window.addEventListener('message', _escuchar);
+    // Si el visor no avisa que cargó, se recarga una vez: a veces el primer
+    // intento queda en blanco y el segundo pinta bien.
+    _reintento = Timer(const Duration(seconds: 4), () {
+      if (_listo || !mounted) return;
+      _iframe?.src = _url(widget);
+    });
   }
 
   /// URL del visor con las porciones y los aditamentos elegidos.
@@ -108,6 +123,7 @@ class _VisorPizza3dWebState extends State<_VisorPizza3dWeb> {
 
   @override
   void dispose() {
+    _reintento?.cancel();
     web.window.removeEventListener('message', _escuchar);
     super.dispose();
   }

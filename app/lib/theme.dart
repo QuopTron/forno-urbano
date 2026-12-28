@@ -23,6 +23,29 @@ class Brand {
   // Fondo del horno (solo decoración del inicio y el pie), en blanco y negro.
   static const horno = Color(0xFF111111);
   static const horno2 = Color(0xFF1A1A1A);
+
+  // Tipografía de la marca: serif cálida para títulos, sans limpia para texto.
+  static const serif = 'Fraunces';
+  static const sans = 'Karla';
+
+  /// Título con la serif de la marca.
+  static TextStyle titulo(
+    double tam, {
+    Color color = Colors.white,
+    FontWeight peso = FontWeight.w600,
+    double alto = 1.08,
+    double? espaciado,
+    FontStyle estilo = FontStyle.normal,
+  }) =>
+      TextStyle(
+        fontFamily: serif,
+        fontSize: tam,
+        fontWeight: peso,
+        color: color,
+        height: alto,
+        letterSpacing: espaciado,
+        fontStyle: estilo,
+      );
 }
 
 ThemeData buildTheme() {
@@ -44,6 +67,7 @@ ThemeData buildTheme() {
     colorScheme: scheme,
     scaffoldBackgroundColor: Brand.crema,
     visualDensity: VisualDensity.standard,
+    fontFamily: Brand.sans,
     textTheme: const TextTheme(
       bodyMedium: TextStyle(color: Brand.texto),
       bodySmall: TextStyle(color: Brand.textoSuave),

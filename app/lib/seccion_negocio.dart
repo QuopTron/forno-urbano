@@ -33,10 +33,14 @@ class SeccionNegocio extends StatelessWidget {
                 if (n.historia.isNotEmpty) ...[
                   const SizedBox(height: 14),
                   ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 720),
+                    constraints: const BoxConstraints(maxWidth: 760),
                     child: Text(n.historia,
-                        style: const TextStyle(
-                            fontSize: 15, height: 1.55, color: Brand.texto)),
+                        style: Brand.titulo(
+                          19,
+                          color: Brand.texto,
+                          peso: FontWeight.w400,
+                          alto: 1.55,
+                        )),
                   ),
                 ],
                 const SizedBox(height: 26),
@@ -70,10 +74,15 @@ class SeccionNegocio extends StatelessWidget {
                 if (n.whatsappVisible.isNotEmpty)
                   DatoNegocio(
                     icono: Icons.chat_rounded,
-                    texto: 'WhatsApp ${n.whatsappVisible}',
+                    texto: 'WhatsApp ${whatsappBonito(n.whatsappVisible)}',
                     onTap: () => openWhatsapp(
                         n.whatsapp, 'Hola Forno Urbano, quiero hacer un pedido.'),
                   ),
+                DatoNegocio(
+                  icono: Icons.facebook_rounded,
+                  texto: 'Facebook Forno Urbano',
+                  onTap: openFacebook,
+                ),
                 if (n.correo.isNotEmpty)
                   DatoNegocio(
                     icono: Icons.alternate_email_rounded,

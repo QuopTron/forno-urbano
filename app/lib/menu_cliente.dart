@@ -3,8 +3,8 @@ import 'app_state.dart';
 import 'models.dart';
 import 'plato_cliente.dart';
 
-/// Lista de platos del cliente. En celular es una lista compacta de una sola
-/// columna; en pantallas anchas se expande a dos columnas con modelos grandes.
+/// Lista de platos del cliente. En celular es una lista de una columna; en
+/// pantallas anchas es una carta de filas anchas con la pizza más grande.
 class MenuCliente extends StatelessWidget {
   const MenuCliente({super.key});
 
@@ -16,30 +16,38 @@ class MenuCliente extends StatelessWidget {
       builder: (context, c) {
         if (c.maxWidth < 900) {
           return ListView.separated(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 110),
+            padding: const EdgeInsets.fromLTRB(16, 18, 16, 110),
             itemCount: productos.length,
-            separatorBuilder: (_, _) => Container(height: 1, color: Colors.white12),
+            separatorBuilder: (_, _) =>
+                Container(height: 1, color: Colors.white12),
             itemBuilder: (_, i) => Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              child: PlatoCliente(producto: productos[i]),
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              child: PlatoCliente(producto: productos[i], indice: i),
             ),
           );
         }
-        // Dos columnas: cada plato ocupa la mitad del ancho disponible.
-        final anchoColumna = ((c.maxWidth - 96 - 32) / 2).clamp(300.0, 540.0);
+        // Una carta ancha: cada plato ocupa la fila entera y la pizza cambia
+        // de lado, como una revista.
         return SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(48, 28, 48, 120),
+          padding: const EdgeInsets.fromLTRB(32, 26, 32, 120),
           child: Center(
-            child: Wrap(
-              spacing: 32,
-              runSpacing: 28,
-              children: [
-                for (final producto in productos)
-                  SizedBox(
-                    width: anchoColumna,
-                    child: PlatoCliente(producto: producto, compacto: false),
-                  ),
-              ],
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 900),
+              child: Column(
+                children: [
+                  for (var i = 0; i < productos.length; i++) ...[
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 24),
+                      child: PlatoCliente(
+                        producto: productos[i],
+                        compacto: false,
+                        indice: i,
+                      ),
+                    ),
+                    Container(height: 1, color: Colors.white12),
+                  ],
+                ],
+              ),
             ),
           ),
         );

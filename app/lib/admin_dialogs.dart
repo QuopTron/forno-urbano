@@ -240,11 +240,8 @@ class _AdminDialogState extends State<AdminDialog> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('Panel del local',
-                          style: TextStyle(
-                              fontSize: 19,
-                              fontWeight: FontWeight.w900,
-                              color: Colors.white)),
+                      Text('Panel del local',
+                          style: Brand.titulo(22, alto: 1.0, espaciado: -0.2)),
                       Text(
                         '${state.user?.nombre ?? ''} · ${state.isOwner ? 'Acceso total' : 'Empleado'}',
                         style: const TextStyle(

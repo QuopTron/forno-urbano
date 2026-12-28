@@ -20,7 +20,7 @@ class CabeceraCliente extends StatelessWidget {
     final saludo =
         nombre.trim().isEmpty ? 'Hola' : 'Hola, ${partes.first}';
     return SizedBox(
-      height: grande ? 236 : 190,
+      height: grande ? 268 : 190,
       child: ClipRect(
         child: Stack(
           fit: StackFit.expand,
@@ -62,10 +62,7 @@ class CabeceraCliente extends StatelessWidget {
                                 negocio?.nombre ?? 'Forno Urbano',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.w900),
+                                style: Brand.titulo(20, alto: 1.0, espaciado: -0.2),
                               ),
                               Text(
                                 saludo,
@@ -92,30 +89,53 @@ class CabeceraCliente extends StatelessWidget {
                       ],
                     ),
                     const Spacer(),
-                    const Text(
-                      'LA CARTA',
-                      style: TextStyle(
-                          color: Colors.white60,
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 2.0),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Nuestras pizzas',
-                      style: TextStyle(
-                          color: Colors.white,
-                          fontSize: grande ? 30 : 23,
-                          fontWeight: FontWeight.w900,
-                          height: 1.05,
-                          letterSpacing: -0.5),
-                    ),
-                    const SizedBox(height: 3),
-                    const Text(
-                      'Toca una pizza para verla en 3D. Agrega lo que quieras al carrito.',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: Colors.white60, fontSize: 12),
+                    // En PC el título va centrado, como la portada de una
+                    // carta impresa; en celular queda a la izquierda.
+                    Align(
+                      alignment:
+                          grande ? Alignment.center : Alignment.centerLeft,
+                      child: Column(
+                        crossAxisAlignment: grande
+                            ? CrossAxisAlignment.center
+                            : CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            width: 28,
+                            height: 1,
+                            color: Colors.white38,
+                            margin: const EdgeInsets.only(bottom: 10),
+                          ),
+                          const Text(
+                            'LA CARTA',
+                            style: TextStyle(
+                                color: Colors.white60,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 2.0),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Nuestras pizzas',
+                            textAlign:
+                                grande ? TextAlign.center : TextAlign.left,
+                            style: Brand.titulo(
+                              grande ? 46 : 29,
+                              alto: 1.05,
+                              espaciado: -0.8,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Toca una pizza para verla en 3D. Agrega lo que quieras al carrito.',
+                            textAlign:
+                                grande ? TextAlign.center : TextAlign.left,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                color: Colors.white60, fontSize: 12),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),

@@ -2,10 +2,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'admin_dialogs.dart';
 import 'app_state.dart';
+import 'boton_carrito.dart';
 import 'auth_dialogs.dart';
-import 'horno_view.dart';
 import 'models.dart';
 import 'order_dialogs.dart';
+import 'portada_slides.dart';
 import 'pizza3d_dialog.dart';
 import 'pizza3d_view.dart';
 import 'seccion_negocio.dart';
@@ -303,7 +304,7 @@ class _HomePageState extends State<HomePage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _Hero(
+            PortadaSlides(
               onVerMenu: _irAlMenu,
               onComoPedir: _abrirComoPedir,
               onCuenta: _abrirCuenta,
@@ -315,6 +316,7 @@ class _HomePageState extends State<HomePage> {
               key: _menuKey,
               pizzas: state.pizzas,
               promos: menu.promociones,
+              scroll: _scroll,
             ),
             _HowToSection(key: _comoKey, onVerMas: _abrirComoPedir),
             _FooterSection(
@@ -431,10 +433,7 @@ class _RevealSignal extends InheritedWidget {
 class _Reveal extends StatefulWidget {
   final Widget child;
   final int delayMs;
-  /// Deslizamiento horizontal inicial (fracción del ancho).
-  /// 0 = solo aparece desde abajo.
-  final double dx;
-  const _Reveal({required this.child, this.delayMs = 0, this.dx = 0});
+  const _Reveal({required this.child, this.delayMs = 0});
 
   @override
   State<_Reveal> createState() => _RevealState();
@@ -489,9 +488,7 @@ class _RevealState extends State<_Reveal> {
       duration: const Duration(milliseconds: 600),
       curve: Curves.easeOutCubic,
       child: AnimatedSlide(
-        offset: _visible
-            ? Offset.zero
-            : Offset(widget.dx, widget.dx == 0 ? 0.06 : 0.02),
+        offset: _visible ? Offset.zero : const Offset(0, 0.06),
         duration: const Duration(milliseconds: 720),
         curve: Curves.easeOutCubic,
         child: widget.child,
@@ -542,7 +539,7 @@ class _TopBar extends StatelessWidget {
           duration: const Duration(milliseconds: 260),
           curve: Curves.easeOut,
           decoration: BoxDecoration(
-            color: solido ? Colors.white.withValues(alpha: 0.97) : Colors.transparent,
+            color: solido ? Colors.white : Colors.transparent,
             border: Border(
               bottom: BorderSide(
                 color: solido ? Brand.borde : Colors.transparent,
@@ -580,17 +577,20 @@ class _TopBar extends StatelessWidget {
                                 children: [
                                   Text(
                                     'Forno Urbano',
-                                    style: TextStyle(
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.w900,
+                                    style: Brand.titulo(
+                                      21,
                                       color: colorTexto,
-                                      letterSpacing: -0.3,
+                                      alto: 1.0,
+                                      espaciado: -0.2,
                                     ),
                                   ),
+                                  const SizedBox(height: 2),
                                   Text(
-                                    'Pizzería artesanal',
+                                    'PIZZERÍA ARTESANAL',
                                     style: TextStyle(
-                                      fontSize: 11.5,
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w600,
+                                      letterSpacing: 1.6,
                                       color: solido
                                           ? Brand.textoSuave
                                           : Colors.white70,
@@ -774,288 +774,6 @@ class _IconAction extends StatelessWidget {
 }
 
 // ============================================================
-// PORTADA (HERO CON EL HORNO DE FONDO)
-// ============================================================
-class _Hero extends StatelessWidget {
-  final VoidCallback onVerMenu;
-  final VoidCallback onComoPedir;
-  final VoidCallback onCuenta;
-
-  const _Hero({
-    required this.onVerMenu,
-    required this.onComoPedir,
-    required this.onCuenta,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final state = AppScope.of(context);
-    final abierto = isOpenNow();
-    final screen = MediaQuery.sizeOf(context);
-    final wide = screen.width >= 800;
-    final alto = (screen.height * (wide ? 0.86 : 0.84)).clamp(540.0, 780.0);
-
-    return SizedBox(
-      height: alto,
-      child: ClipRect(
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            // Fondo: horno minimalista en 3D (o la foto si no hay WebGL).
-            Positioned.fill(
-              child: horno3dDisponible
-                  ? construirHorno()
-                  : Image.asset(
-                      'assets/horno.jpg',
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) =>
-                          const ColoredBox(color: Brand.horno),
-                    ),
-            ),
-            // Oscurece apenas para que el horno se vea y el texto se lea.
-            const Positioned.fill(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Color(0x99000000),
-                      Color(0x1A000000),
-                      Color(0x99111111),
-                      Brand.horno,
-                    ],
-                    stops: [0.0, 0.4, 0.86, 1.0],
-                  ),
-                ),
-              ),
-            ),
-            SafeArea(
-              bottom: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 78, 20, 14),
-                child: Column(
-                  children: [
-                    const Spacer(),
-                    BrandLogo(size: wide ? 108 : 90),
-                    const SizedBox(height: 16),
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        'FORNO URBANO',
-                        style: TextStyle(
-                          fontSize: wide ? 62 : 42,
-                          height: 1.0,
-                          fontWeight: FontWeight.w900,
-                          color: Colors.white,
-                          letterSpacing: wide ? 3 : 1.5,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(width: 30, height: 1, color: Colors.white38),
-                        const SizedBox(width: 8),
-                        const Icon(Icons.local_fire_department_rounded,
-                            size: 17, color: Colors.white70),
-                        const SizedBox(width: 8),
-                        Container(width: 30, height: 1, color: Colors.white38),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        'PIZZERÍA ARTESANAL · 40 CM',
-                        style: TextStyle(
-                          fontSize: wide ? 13 : 11.5,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: wide ? 2.6 : 1.8,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 540),
-                      child: Text(
-                        'Masa artesanal, ingredientes frescos y el sabor de siempre. Delivery por motito o recojo en el local.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: wide ? 15.5 : 14,
-                          height: 1.45,
-                          color: Colors.white70,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-                    Wrap(
-                      alignment: WrapAlignment.center,
-                      spacing: 10,
-                      runSpacing: 10,
-                      children: [
-                        FilledButton.icon(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: Colors.white,
-                            foregroundColor: Brand.carbon,
-                          ),
-                          onPressed: onVerMenu,
-                          icon: const Icon(Icons.keyboard_arrow_down_rounded),
-                          label: const Text('Ver el menú'),
-                        ),
-                        OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: Colors.white,
-                            side: const BorderSide(
-                                color: Colors.white54, width: 1.4),
-                          ),
-                          onPressed: onComoPedir,
-                          icon: const Icon(Icons.help_center_rounded),
-                          label: const Text('Cómo pedir'),
-                        ),
-                        TextButton.icon(
-                          style: TextButton.styleFrom(
-                            foregroundColor: Colors.white,
-                          ),
-                          onPressed: onCuenta,
-                          icon: Icon(
-                            state.isLogged
-                                ? Icons.account_circle_rounded
-                                : Icons.login_rounded,
-                            size: 18,
-                          ),
-                          label: Text(
-                            state.isLogged ? 'Mi cuenta' : 'Iniciar sesión',
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    Wrap(
-                      alignment: WrapAlignment.center,
-                      spacing: 16,
-                      runSpacing: 8,
-                      children: [
-                        if (state.isLogged)
-                          _HeroChip(
-                            icon: Icons.person_rounded,
-                            label: 'Hola, ${state.user?.nombre ?? ''}',
-                          ),
-                        _HeroChip(
-                          icon: abierto
-                              ? Icons.storefront_rounded
-                              : Icons.nights_stay_rounded,
-                          label: abierto ? 'Abierto ahora' : 'Cerrado ahora',
-                        ),
-                        const _HeroChip(
-                          icon: Icons.delivery_dining_rounded,
-                          label: 'Delivery y recojo',
-                        ),
-                        const _HeroChip(
-                          icon: Icons.qr_code_2_rounded,
-                          label: 'Pago con QR',
-                        ),
-                      ],
-                    ),
-                    const Spacer(),
-                    _ScrollHint(onTap: onVerMenu),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _HeroChip extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  const _HeroChip({required this.icon, required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 14, color: Colors.white70),
-        const SizedBox(width: 5),
-        Text(
-          label,
-          style: const TextStyle(
-            color: Colors.white70,
-            fontWeight: FontWeight.w600,
-            fontSize: 12,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// "Desliza": flecha que rebota suavemente para invitar a bajar.
-class _ScrollHint extends StatefulWidget {
-  final VoidCallback onTap;
-  const _ScrollHint({required this.onTap});
-
-  @override
-  State<_ScrollHint> createState() => _ScrollHintState();
-}
-
-class _ScrollHintState extends State<_ScrollHint>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 900),
-  )..repeat(reverse: true);
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'Desliza para ver el menú',
-              style: TextStyle(
-                color: Colors.white60,
-                fontSize: 11.5,
-                letterSpacing: 0.6,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 2),
-            AnimatedBuilder(
-              animation: _ctrl,
-              builder: (_, child) => Transform.translate(
-                offset: Offset(0, 4 * Curves.easeInOut.transform(_ctrl.value)),
-                child: child,
-              ),
-              child: const Icon(Icons.keyboard_arrow_down_rounded,
-                  color: Colors.white, size: 26),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-// ============================================================
 // TÍTULO DE SECCIÓN
 // ============================================================
 class _SectionHead extends StatelessWidget {
@@ -1105,11 +823,11 @@ class _SectionHead extends StatelessWidget {
         Text(
           titulo,
           textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: wide ? 34 : 27,
-            fontWeight: FontWeight.w900,
-            letterSpacing: -0.6,
-            height: 1.1,
+          style: Brand.titulo(
+            wide ? 40 : 31,
+            peso: FontWeight.w600,
+            alto: 1.1,
+            espaciado: -0.6,
             color: claro ? Colors.white : Brand.texto,
           ),
         ),
@@ -1121,8 +839,8 @@ class _SectionHead extends StatelessWidget {
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 13.5,
-              height: 1.4,
-              color: claro ? Colors.white60 : Brand.textoSuave,
+              height: 1.5,
+              color: claro ? Colors.white54 : Brand.textoSuave,
             ),
           ),
         ),
@@ -1137,7 +855,13 @@ class _SectionHead extends StatelessWidget {
 class _MenuSection extends StatelessWidget {
   final List<Producto> pizzas;
   final List<Promocion> promos;
-  const _MenuSection({super.key, required this.pizzas, required this.promos});
+  final ScrollController scroll;
+  const _MenuSection({
+    super.key,
+    required this.pizzas,
+    required this.promos,
+    required this.scroll,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -1167,7 +891,7 @@ class _MenuSection extends StatelessWidget {
             ),
             Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1120),
+                constraints: const BoxConstraints(maxWidth: 1000),
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 14, 16, 56),
                   child: Column(
@@ -1183,24 +907,27 @@ class _MenuSection extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 26),
-                      Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 780),
-                          child: Column(
-                            children: [
-                              for (var i = 0; i < pizzas.length; i++)
-                                _Reveal(
-                                  delayMs: (i % 2) * 90,
-                                  dx: i.isOdd ? 0.07 : -0.07,
-                                  child: _PizzaRow(
-                                    pizza: pizzas[i],
-                                    invertida: i.isOdd,
-                                  ),
+                      // Una fila por pizza, ancha y alternada: la pizza va de un lado
+                      // y el texto del otro. En celular también se alterna.
+                      Column(
+                        children: [
+                          for (var i = 0; i < pizzas.length; i++) ...[
+                            _Reveal(
+                              child: Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 20),
+                                child: _PizzaRow(
+                                  pizza: pizzas[i],
+                                  indice: i,
+                                  scroll: scroll,
                                 ),
-                            ],
-                          ),
-                        ),
+                              ),
+                            ),
+                            Container(height: 1, color: Colors.white12),
+                          ],
+                        ],
                       ),
+                      const SizedBox(height: 10),
                       if (promo != null && existePromo) ...[
                         const SizedBox(height: 4),
                         _Reveal(
@@ -1220,100 +947,145 @@ class _MenuSection extends StatelessWidget {
   }
 }
 
-/// Fila del menú: foto o modelo 3D, nombre, ingredientes, precio y botón.
-/// Sin tarjeta: solo una línea fina la separa de la siguiente pizza.
-/// Alterna: [3D | texto] y [texto | 3D] según [invertida].
-class _PizzaRow extends StatelessWidget {
+/// Fila de la carta: la pizza (3D o foto) de un lado y el texto del otro.
+/// El lado cambia en cada fila para que la carta se lea como una revista.
+/// El visor 3D se carga recién cuando la fila se acerca a la pantalla: así el
+/// inicio abre rápido y no se crean siete visores a la vez.
+class _PizzaRow extends StatefulWidget {
   final Producto pizza;
-  final bool invertida;
-  const _PizzaRow({required this.pizza, this.invertida = false});
+  final int indice;
+  final ScrollController scroll;
+  const _PizzaRow({
+    required this.pizza,
+    required this.indice,
+    required this.scroll,
+  });
+
+  @override
+  State<_PizzaRow> createState() => _PizzaRowState();
+}
+
+class _PizzaRowState extends State<_PizzaRow> {
+  bool _cerca = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.scroll.addListener(_revisar);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _revisar());
+  }
+
+  @override
+  void dispose() {
+    widget.scroll.removeListener(_revisar);
+    super.dispose();
+  }
+
+  /// Enciende el 3D cuando la fila está a menos de una pantalla y media.
+  void _revisar() {
+    if (_cerca || !mounted) return;
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize || !box.attached) return;
+    final y = box.localToGlobal(Offset.zero).dy;
+    final alto = MediaQuery.sizeOf(context).height;
+    if (y < alto * 1.6) {
+      setState(() => _cerca = true);
+      widget.scroll.removeListener(_revisar);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final state = AppScope.of(context);
-    final tiene3d = tieneModelo3d(pizza.id) && visor3dDisponible;
-    final moneda = state.menu?.negocio.moneda ?? 'Bs';
+    final pizza = widget.pizza;
+    final invertir = widget.indice.isOdd;
+    final estado = AppScope.of(context);
+    final tiene3d =
+        _cerca && tieneModelo3d(pizza.id) && visor3dDisponible;
+    final moneda = estado.menu?.negocio.moneda ?? 'Bs';
+    final ancho = MediaQuery.sizeOf(context).width;
+    final pc = ancho >= 760;
+    final lado = pc ? 244.0 : (ancho >= 560 ? 152.0 : 118.0);
+    final alinear =
+        invertir ? CrossAxisAlignment.end : CrossAxisAlignment.start;
 
-    Widget contenido = ProductImage(pizza.imagen);
-    if (tiene3d) {
-      contenido = Stack(
-        fit: StackFit.expand,
-        children: [
-          const ColoredBox(color: Color(0xFF1C1C1C)),
-          IgnorePointer(
-            child: construirVisorPizza3d(pizza.id, tarjeta: true),
-          ),
-        ],
-      );
-    }
-    // Modelo 3D más grande: crece según el ancho de la pantalla.
-    final pantalla = MediaQuery.sizeOf(context).width;
-    final lado = pantalla >= 700 ? 190.0 : (pantalla >= 480 ? 160.0 : 138.0);
-    final imagen = SizedBox(
-      width: lado,
-      height: lado,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(lado >= 160 ? 22 : 16),
-        child: contenido,
-      ),
-    );
-
-    final cruce = invertida
-        ? CrossAxisAlignment.end
-        : CrossAxisAlignment.start;
-    final alineacion = invertida ? TextAlign.right : TextAlign.left;
+    // Sin recuadro para el 3D: la pizza flota y no se recorta. La foto sí va
+    // con esquinas redondeadas.
+    final Widget contenido = tiene3d
+        ? Stack(
+            fit: StackFit.expand,
+            children: [
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: RadialGradient(
+                    colors: [Color(0x1AFFFFFF), Color(0x00FFFFFF)],
+                  ),
+                ),
+              ),
+              IgnorePointer(
+                child: construirVisorPizza3d(pizza.id, tarjeta: true),
+              ),
+            ],
+          )
+        : ClipRRect(
+            borderRadius: BorderRadius.circular(20),
+            child: ProductImage(pizza.imagen),
+          );
 
     final modelo = GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: tiene3d ? () => abrirPizza3dZoom(context, pizza) : null,
       child: MouseRegion(
-        cursor: tiene3d
-            ? SystemMouseCursors.click
-            : SystemMouseCursors.basic,
-        child: imagen,
+        cursor: tiene3d ? SystemMouseCursors.click : SystemMouseCursors.basic,
+        child: SizedBox(width: lado, height: lado, child: contenido),
       ),
     );
 
     final precio = Text(
       formatBs(pizza.precio, moneda),
-      style: const TextStyle(
-        fontSize: 18,
-        fontWeight: FontWeight.w900,
-        color: Colors.white,
+      style: Brand.titulo(pc ? 26 : 21, alto: 1.0, espaciado: -0.3),
+    );
+
+    final nombre = Text(
+      pizza.nombre,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: Brand.titulo(pc ? 30 : 23, alto: 1.1, espaciado: -0.4),
+    );
+
+    // El precio va junto al nombre, del lado donde empieza el texto.
+    final filaPrecio = Align(
+      alignment: invertir ? Alignment.centerRight : Alignment.centerLeft,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.baseline,
+        textBaseline: TextBaseline.alphabetic,
+        children: [
+          Flexible(child: nombre),
+          const SizedBox(width: 14),
+          precio,
+        ],
       ),
     );
 
     final info = Expanded(
       child: Column(
-        crossAxisAlignment: cruce,
+        crossAxisAlignment: alinear,
         children: [
-          Text(
-            pizza.nombre,
-            textAlign: alineacion,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w900,
-              height: 1.15,
-              letterSpacing: -0.2,
-              color: Colors.white,
-            ),
-          ),
-          const SizedBox(height: 3),
+          filaPrecio,
+          SizedBox(height: pc ? 9 : 6),
           Text(
             pizza.ingredientes.join(' · '),
-            textAlign: alineacion,
+            textAlign: invertir ? TextAlign.right : TextAlign.left,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: Colors.white60,
-              fontSize: 12.5,
-              height: 1.35,
+            style: TextStyle(
+              color: Colors.white54,
+              fontSize: pc ? 14 : 12.5,
+              height: 1.5,
             ),
           ),
           if (tiene3d) ...[
-            const SizedBox(height: 5),
+            SizedBox(height: pc ? 10 : 6),
             const Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -1324,40 +1096,28 @@ class _PizzaRow extends StatelessWidget {
                   'Toca para verla en 3D',
                   style: TextStyle(
                     fontSize: 11,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w500,
+                    letterSpacing: 0.2,
                     color: Colors.white38,
                   ),
                 ),
               ],
             ),
           ],
-          const SizedBox(height: 6),
-          precio,
         ],
       ),
     );
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: invertida
-                ? [info, const SizedBox(width: 12), modelo]
-                : [modelo, const SizedBox(width: 12), info],
-          ),
-          const SizedBox(height: 10),
-          Container(height: 1, color: Colors.white12),
-        ],
-      ),
+    final gap = SizedBox(width: pc ? 44 : 16);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: invertir ? [info, gap, modelo] : [modelo, gap, info],
     );
   }
 }
 
-/// Franja de la promo del slice, discreta y al final del menú.
-/// Mientras el admin no elija un slice fijo, rota una porción de cada pizza.
+/// Promo de la porción: una sola foto grande que va rotando de sabor, con
+/// el nombre en serif y el botón para agregarla al pedido.
 class _PromoBanner extends StatefulWidget {
   final Promocion promo;
   const _PromoBanner({required this.promo});
@@ -1367,14 +1127,14 @@ class _PromoBanner extends StatefulWidget {
 }
 
 class _PromoBannerState extends State<_PromoBanner> {
-  static const _slices = [
-    'assets/pizzas/slice-coqueta.jpg',
-    'assets/pizzas/slice-hawaiana.jpg',
-    'assets/pizzas/slice-margarita.jpg',
-    'assets/pizzas/slice-atrevida.jpg',
-    'assets/pizzas/slice-deliciosa.jpg',
-    'assets/pizzas/slice-carnivora.jpg',
-    'assets/pizzas/slice-criolla.jpg',
+  static const _sabores = [
+    ('Coqueta', 'assets/pizzas/slice-coqueta.jpg'),
+    ('Hawaiana', 'assets/pizzas/slice-hawaiana.jpg'),
+    ('Margarita', 'assets/pizzas/slice-margarita.jpg'),
+    ('Atrevida', 'assets/pizzas/slice-atrevida.jpg'),
+    ('Deliciosa', 'assets/pizzas/slice-deliciosa.jpg'),
+    ('Carnívora', 'assets/pizzas/slice-carnivora.jpg'),
+    ('Criolla', 'assets/pizzas/slice-criolla.jpg'),
   ];
   late int _idx;
   Timer? _timer;
@@ -1382,10 +1142,9 @@ class _PromoBannerState extends State<_PromoBanner> {
   @override
   void initState() {
     super.initState();
-    _idx = DateTime.now().microsecondsSinceEpoch % _slices.length;
-    _timer = Timer.periodic(const Duration(seconds: 4), (_) {
-      if (!mounted) return;
-      setState(() => _idx = (_idx + 1) % _slices.length);
+    _idx = DateTime.now().microsecondsSinceEpoch % _sabores.length;
+    _timer = Timer.periodic(const Duration(milliseconds: 3500), (_) {
+      if (mounted) setState(() => _idx = (_idx + 1) % _sabores.length);
     });
   }
 
@@ -1398,38 +1157,57 @@ class _PromoBannerState extends State<_PromoBanner> {
   @override
   Widget build(BuildContext context) {
     final promo = widget.promo;
-    final state = AppScope.of(context);
-    final producto = state.productById(promo.id);
-    final moneda = state.menu?.negocio.moneda ?? 'Bs';
+    final estado = AppScope.of(context);
+    final producto = estado.productById(promo.id);
+    final moneda = estado.menu?.negocio.moneda ?? 'Bs';
     if (producto == null) return const SizedBox.shrink();
+
+    // Siempre rota una porción de los siete sabores: son fotos de slice, no
+    // la pizza entera que trae el producto del menú.
+    final sabor = _sabores[_idx];
+    final foto = sabor.$2;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Container(height: 1, color: Colors.white12),
         Padding(
-          padding: const EdgeInsets.symmetric(vertical: 18),
+          padding: const EdgeInsets.symmetric(vertical: 26),
           child: LayoutBuilder(
             builder: (context, c) {
               final wide = c.maxWidth >= 560;
-              // Si el admin pone una imagen propia al slice, se respeta;
-              // si no, se rota una porción de cada pizza.
-              final imagenSlice = producto.imagen.isNotEmpty &&
-                      !producto.imagen.endsWith('/slice.jpg')
-                  ? producto.imagen
-                  : _slices[_idx];
-              final img = ClipRRect(
-                borderRadius: BorderRadius.circular(14),
+              final lado = wide ? 172.0 : 116.0;
+              final fotoSlice = ClipOval(
                 child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 500),
+                  duration: const Duration(milliseconds: 650),
+                  switchInCurve: Curves.easeOutCubic,
+                  transitionBuilder: (hijo, anim) => FadeTransition(
+                    opacity: anim,
+                    child: ScaleTransition(
+                      scale: Tween<double>(begin: 0.94, end: 1).animate(anim),
+                      child: hijo,
+                    ),
+                  ),
                   child: ProductImage(
-                    imagenSlice,
-                    key: ValueKey(imagenSlice),
-                    width: wide ? 120 : 140,
-                    height: wide ? 92 : 140,
+                    foto,
+                    key: ValueKey(foto),
+                    width: lado,
+                    height: lado,
                   ),
                 ),
               );
+              final imagen = Container(
+                width: lado,
+                height: lado,
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [Color(0x1AFFFFFF), Color(0x00FFFFFF)],
+                  ),
+                ),
+                child: fotoSlice,
+              );
+
               final texto = Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
@@ -1437,56 +1215,107 @@ class _PromoBannerState extends State<_PromoBanner> {
                   Row(
                     children: [
                       const Icon(Icons.local_fire_department_rounded,
-                          size: 15, color: Colors.white54),
-                      const SizedBox(width: 5),
+                          size: 14, color: Colors.white54),
+                      const SizedBox(width: 6),
                       Text(
                         promo.llamado.toUpperCase(),
                         style: const TextStyle(
-                          color: Colors.white70,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 1.2,
+                          color: Colors.white60,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 2.0,
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 5),
-                  Text(
-                    '${promo.nombre} · ${formatBs(promo.precio, moneda)}',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: wide ? 20 : 17,
-                      fontWeight: FontWeight.w900,
-                    ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 12,
+                    children: [
+                      Text(
+                        promo.nombre,
+                        style: Brand.titulo(
+                          wide ? 34 : 26,
+                          alto: 1.05,
+                          espaciado: -0.6,
+                        ),
+                      ),
+                      Text(
+                        formatBs(producto.precio, moneda),
+                        style: Brand.titulo(
+                          wide ? 22 : 18,
+                          peso: FontWeight.w400,
+                          alto: 1.0,
+                          color: Colors.white70,
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 3),
+                  const SizedBox(height: 6),
                   Text(
                     promo.descripcion,
-                    style: const TextStyle(color: Colors.white60, fontSize: 13),
+                    style: const TextStyle(
+                        color: Colors.white54, fontSize: 13, height: 1.4),
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      const Text(
+                        'AHORA',
+                        style: TextStyle(
+                          color: Colors.white38,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.8,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 350),
+                        child: Text(
+                          sabor.$1,
+                          key: ValueKey(sabor.$1),
+                          style: Brand.titulo(
+                            18,
+                            peso: FontWeight.w400,
+                            estilo: FontStyle.italic,
+                            color: Colors.white70,
+                            alto: 1.2,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  BotonCarrito(
+                    producto: producto,
+                    cantidad: estado.qtyOf(producto.id),
+                    compacto: false,
                   ),
                 ],
               );
+
               if (wide) {
                 return Row(
                   children: [
-                    img,
-                    const SizedBox(width: 16),
+                    imagen,
+                    const SizedBox(width: 30),
                     Expanded(child: texto),
                   ],
                 );
               }
               return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Align(alignment: Alignment.centerLeft, child: img),
-                  const SizedBox(height: 12),
+                  Center(child: imagen),
+                  const SizedBox(height: 16),
                   texto,
                 ],
               );
             },
           ),
         ),
-        Container(height: 1, color: Colors.white12),
       ],
     );
   }
@@ -1667,11 +1496,7 @@ class _PasoItem extends StatelessWidget {
           const SizedBox(height: 12),
           Text(
             titulo,
-            style: const TextStyle(
-              fontWeight: FontWeight.w800,
-              fontSize: 15.5,
-              color: Brand.texto,
-            ),
+            style: Brand.titulo(19, color: Brand.texto, alto: 1.2),
           ),
           const SizedBox(height: 4),
           Text(
@@ -1717,18 +1542,20 @@ class _FooterSection extends StatelessWidget {
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: const [
+                children: [
                   Text(
                     'Forno Urbano',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 21,
-                      fontWeight: FontWeight.w900,
-                    ),
+                    style: Brand.titulo(25, alto: 1.0, espaciado: -0.3),
                   ),
+                  const SizedBox(height: 3),
                   Text(
-                    'Pizzas artesanales · Sucre, Bolivia',
-                    style: TextStyle(color: Colors.white54, fontSize: 12),
+                    'PIZZAS ARTESANALES · SUCRE, BOLIVIA',
+                    style: TextStyle(
+                      color: Colors.white54,
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 1.5,
+                    ),
                   ),
                 ],
               ),
@@ -1736,9 +1563,15 @@ class _FooterSection extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 12),
-        const Text(
+        Text(
           'Masa artesanal, horno de leña y el sabor de siempre.',
-          style: TextStyle(color: Colors.white60, fontSize: 13, height: 1.4),
+          style: Brand.titulo(
+            15,
+            peso: FontWeight.w400,
+            estilo: FontStyle.italic,
+            alto: 1.5,
+            color: Colors.white60,
+          ),
         ),
       ],
     );
@@ -1767,9 +1600,15 @@ class _FooterSection extends StatelessWidget {
           const SizedBox(height: 8),
           _FooterLine(
             icon: Icons.chat_rounded,
-            texto: 'WhatsApp ${n.whatsappVisible}',
+            texto: 'WhatsApp ${whatsappBonito(n.whatsappVisible)}',
             onTap: () => openWhatsapp(
                 n.whatsapp, 'Hola Forno Urbano, quiero hacer un pedido.'),
+          ),
+          const SizedBox(height: 8),
+          _FooterLine(
+            icon: Icons.facebook_rounded,
+            texto: 'Facebook Forno Urbano',
+            onTap: openFacebook,
           ),
         ],
       ],

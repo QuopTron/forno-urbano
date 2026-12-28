@@ -13,6 +13,24 @@ Future<void> openWhatsapp(String numero, String mensaje) async {
   await launchUrl(uri, mode: LaunchMode.externalApplication);
 }
 
+/// Página de Facebook del negocio.
+const facebookForno =
+    'https://www.facebook.com/p/Forno-Urbano-61591354356477/';
+
+/// Abre la página de Facebook en otra pestaña.
+Future<void> openFacebook([String url = facebookForno]) async {
+  await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+}
+
+/// Muestra el WhatsApp con el código de Bolivia (+591) para leerlo fácil.
+String whatsappBonito(String visible) {
+  final limpio = visible.replaceAll(RegExp(r'[^0-9]'), '');
+  if (limpio.isEmpty) return visible;
+  if (limpio.startsWith('591')) return '+$limpio';
+  if (limpio.length == 8) return '+591 $limpio';
+  return visible;
+}
+
 Future<void> openMapa(String direccion) async {
   final uri = Uri.parse(
       'https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent(direccion)}');

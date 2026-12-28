@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
 import 'piezas_gestion.dart';
 import 'root_resumen_modelos.dart';
-import 'utils.dart';
 
-/// Resumen de la plataforma para root: usuarios, pedidos y reportes.
+/// Resumen de la plataforma para root: usuarios y reportes de errores.
 class RootResumen extends StatelessWidget {
   final ResumenRoot resumen;
   const RootResumen({super.key, required this.resumen});
@@ -22,9 +21,6 @@ class RootResumen extends StatelessWidget {
         FilaMetrica('Motociclistas', '${u.motociclistas}'),
         FilaMetrica('Root', '${u.roots}'),
         FilaMetrica('Total', '${u.total}', fuerte: true),
-        TituloGestion('Pedidos', ayuda: 'Todos los pedidos de los negocios.'),
-        FilaMetrica('Pedidos', '${resumen.pedidosTotal}'),
-        FilaMetrica('Ventas', formatBs(resumen.ventas)),
         TituloGestion('Reportes de errores',
             ayuda: 'Lo que envían los usuarios desde la app.'),
         FilaMetrica('Nuevos', '${resumen.reportesNuevos}'),

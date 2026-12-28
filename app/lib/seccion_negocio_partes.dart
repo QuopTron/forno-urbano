@@ -25,11 +25,12 @@ class EncabezadoNegocio extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         Text('Sobre nosotros',
-            style: TextStyle(
-                fontSize: grande ? 34 : 27,
-                fontWeight: FontWeight.w900,
-                letterSpacing: -0.6,
-                color: Brand.texto)),
+            style: Brand.titulo(
+              grande ? 40 : 31,
+              color: Brand.texto,
+              alto: 1.1,
+              espaciado: -0.6,
+            )),
       ],
     );
   }

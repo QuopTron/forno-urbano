@@ -456,6 +456,7 @@ window.__visorPizza3d = function () {
   var animando = false;
   var necesitaPintar = true;
   var visible = true;
+  var pintarHasta = 0;       // sigue pintando unos ms tras cargar (modo tarjeta)
 
   var vista = { theta: 0.55, phi: 1.02, dist: 4.5 };
   var blanco = new THREE.Vector3(0, 0.055, 0);
@@ -475,8 +476,8 @@ window.__visorPizza3d = function () {
     var dv = radioNecesario / Math.tan(fov / 2);
     var dh = dv / Math.max(aspect, 0.35);
     var base = Math.max(dv, dh);
-    // En modo tarjeta la pizza cabe entera y un poco más grande.
-    return modoTarjeta ? base * 0.86 : base;
+    // En modo tarjeta la pizza entra entera, con un borde de aire.
+    return modoTarjeta ? base * 0.95 : base;
   }
 
   function ajustar() {
@@ -553,6 +554,7 @@ window.__visorPizza3d = function () {
     animInicio = performance.now();
     animando = !modoTarjeta && (gruposPorciones.length > 0 || piezasAdit.length > 0);
     necesitaPintar = true;
+    pintarHasta = performance.now() + 500;
   }
 
   // Animación de entrada: las porciones se juntan y los aditamentos caen.
@@ -654,8 +656,9 @@ window.__visorPizza3d = function () {
       capaCarga.classList.add("oculto");
       iniciado = true;
       necesitaPintar = true;
+      pintarHasta = performance.now() + 900;
       // Avisa a la app web que ya puede mandar porciones y aditamentos.
-      try { window.parent.postMessage({ tipo: "pizza3d-listo" }, "*"); } catch (e) {}
+      try { window.parent.postMessage({ tipo: "pizza3d-listo", id: datos.id }, "*"); } catch (e) {}
     };
     img.onerror = function () {
       capaCarga.textContent = "No se pudo cargar la foto de la pizza.";
@@ -827,7 +830,8 @@ window.__visorPizza3d = function () {
     if (modoTarjeta) {
       // En la tarjeta del menú la pizza queda quieta: solo se pinta cuando
       // cambia el tamaño del recuadro o cuando termina de cargar.
-      if (!visible || !iniciado || !necesitaPintar) return;
+      if (!visible || !iniciado) return;
+      if (!necesitaPintar && ahora > pintarHasta) return;
       necesitaPintar = false;
     } else if (giro && punteros.size === 0 && ahora - ultimaInteraccion > 2500) {
       vista.theta += dt * 0.30;

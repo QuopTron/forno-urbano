@@ -28,41 +28,32 @@ class UsuariosRoot {
       );
 }
 
-/// Resumen de la plataforma para root.
+/// Resumen de la plataforma para root: usuarios y reportes.
+/// Sin datos del negocio (pedidos, ventas ni nombre del local).
 class ResumenRoot {
   final UsuariosRoot usuarios;
-  final int pedidosTotal;
-  final int ventas;
   final int reportesTotal;
   final int reportesNuevos;
   final int reportesRevisando;
   final int reportesResueltos;
-  final String negocio;
 
   const ResumenRoot({
     required this.usuarios,
-    required this.pedidosTotal,
-    required this.ventas,
     required this.reportesTotal,
     required this.reportesNuevos,
     required this.reportesRevisando,
     required this.reportesResueltos,
-    required this.negocio,
   });
 
   factory ResumenRoot.fromJson(Map<String, dynamic> j) {
     final usuarios = aMapa(j['usuarios']);
-    final pedidos = aMapa(j['pedidos']);
     final reportes = aMapa(j['reportes']);
     return ResumenRoot(
       usuarios: UsuariosRoot.fromJson(usuarios),
-      pedidosTotal: aEntero(pedidos['total']),
-      ventas: aEntero(pedidos['ventas']),
       reportesTotal: aEntero(reportes['total']),
       reportesNuevos: aEntero(reportes['nuevo']),
       reportesRevisando: aEntero(reportes['revisando']),
       reportesResueltos: aEntero(reportes['resuelto']),
-      negocio: '${aMapa(j['negocio'])['nombre'] ?? 'Forno Urbano'}',
     );
   }
 }
