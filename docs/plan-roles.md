@@ -268,4 +268,4 @@ Confirmado: los 4 roles del negocio son cliente, dueño, empleado y motociclista
 - Gestión > Resumen: nueva sección "Ventas por empleado" con el total y la cantidad de cobros de cada cuenta del local (`por_empleado` en `GET /api/admin/gestion`).
 - La venta rápida no muestra "Ver comprobante": se cobra en el mostrador, sin foto.
 - Probado con la API local 8789: 401 sin sesión, 403 con cliente, 400 con venta vacía, pago inválido o producto inexistente; alta en efectivo (Bs 150 con cambio desde Bs 500) y con QR; resumen con las ventas por cuenta. En la web se cobró una venta de Bs 225 (2 Coquetas, 1 Hawaiana y 1 slice) y el resumen mostró Dueño Bs 300 y Empleado Uno Bs 150, en PC y celular.
-- Sin publicar en Pages: falta aplicar la migración `0008` en la base de producción y desplegar el Worker y la app.
+- Publicado el 28 dic 2026: `ci` y `carnet_subido` agregadas a `usuarios` en la base D1 de producción, Worker `forno-urbano-api` desplegado y Pages en https://fornourbano.pages.dev (despliegue `47dc4523`).
