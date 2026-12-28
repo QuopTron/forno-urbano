@@ -129,3 +129,26 @@ pub fn fecha_local(utc: &str) -> String {
     let a = if m <= 2 { a + 1 } else { a };
     format!("{a:04}-{m:02}-{d:02}")
 }
+
+#[derive(serde::Deserialize)]
+pub struct IngresoEntrada {
+    pub descripcion: String,
+    pub monto: i64,
+    #[serde(default)]
+    pub fecha: String,
+}
+
+/// Valida el ingreso y devuelve (descripción, fecha) limpios.
+pub fn validar_ingreso(e: &IngresoEntrada) -> Result<(String, String), &'static str> {
+    let descripcion: String = e.descripcion.trim().chars().take(120).collect();
+    if descripcion.chars().count() < 2 {
+        return Err("Escribe en qué fue el ingreso.");
+    }
+    if !(1..=1_000_000).contains(&e.monto) {
+        return Err("El monto debe estar entre 1 y 1 000 000.");
+    }
+    if !fecha_valida(&e.fecha) {
+        return Err("Elige una fecha válida.");
+    }
+    Ok((descripcion, e.fecha.clone()))
+}

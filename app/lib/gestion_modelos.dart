@@ -3,11 +3,12 @@ import 'gestion_grupos.dart';
 /// Modelos del resumen de gestión (ganancias, pedidos, días y puntos rojos).
 
 class GananciasGestion {
-  final int ventas, cobrado, porCobrar, egresos, neto;
+  final int ventas, cobrado, porCobrar, ingresos, egresos, neto;
   const GananciasGestion({
     required this.ventas,
     required this.cobrado,
     required this.porCobrar,
+    this.ingresos = 0,
     required this.egresos,
     required this.neto,
   });
@@ -15,6 +16,7 @@ class GananciasGestion {
         ventas: aEntero(j['ventas']),
         cobrado: aEntero(j['cobrado']),
         porCobrar: aEntero(j['por_cobrar']),
+        ingresos: aEntero(j['ingresos']),
         egresos: aEntero(j['egresos']),
         neto: aEntero(j['neto']),
       );

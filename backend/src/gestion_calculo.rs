@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 use serde_json::{json, Value};
 
 use crate::egresos::EgresoRow;
+use crate::ingresos::IngresoRow;
 use crate::gestion_reglas::fecha_local;
 use crate::PedidoRow;
 
@@ -19,16 +20,22 @@ pub fn esta_cobrado(p: &PedidoRow) -> bool {
 }
 
 /// Ganancias del período: ventas, cobrado, por cobrar, egresos y neto.
-pub fn resumen_ganancias(pedidos: &[PedidoRow], egresos: &[EgresoRow]) -> Value {
+pub fn resumen_ganancias(
+    pedidos: &[PedidoRow],
+    egresos: &[EgresoRow],
+    ingresos: &[IngresoRow],
+) -> Value {
     let ventas: i64 = pedidos.iter().filter(|p| es_venta(p)).map(|p| p.total).sum();
     let cobrado: i64 = pedidos.iter().filter(|p| esta_cobrado(p)).map(|p| p.total).sum();
     let total_egresos: i64 = egresos.iter().map(|e| e.monto).sum();
+    let total_ingresos: i64 = ingresos.iter().map(|e| e.monto).sum();
     json!({
         "ventas": ventas,
         "cobrado": cobrado,
         "por_cobrar": ventas - cobrado,
+        "ingresos": total_ingresos,
         "egresos": total_egresos,
-        "neto": cobrado - total_egresos
+        "neto": cobrado + total_ingresos - total_egresos
     })
 }
 

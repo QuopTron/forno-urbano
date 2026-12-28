@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import 'api.dart';
@@ -60,42 +62,99 @@ class _PronosticoGestionState extends State<PronosticoGestion> {
     }
   }
 
-  /// Tendencia lineal más factor semanal: devuelve los 7 montos siguientes.
+  /// SARIMAX aproximado: regresión lineal con tendencia, estacionalidad
+  /// semanal (seno/coseno), un término autorregresivo (AR(1)) y una variable
+  /// externa (los egresos del día). Se resuelve por mínimos cuadrados.
+  /// Devuelve los 7 montos siguientes.
   List<int> _proyectar(List<DiaGestion> dias) {
     final n = dias.length;
     if (n < 8) return const [];
-    var sumaX = 0.0, sumaY = 0.0, sumaXX = 0.0, sumaXY = 0.0;
+    const p = 6; // intercepto, tendencia, seno, coseno, AR(1), egresos
+    final X = List.generate(n, (_) => List<double>.filled(p, 0));
+    final y = List<double>.generate(n, (i) => dias[i].ventas.toDouble());
     for (var i = 0; i < n; i++) {
-      final y = dias[i].ventas.toDouble();
-      sumaX += i;
-      sumaY += y;
-      sumaXX += i * i;
-      sumaXY += i * y;
+      X[i][0] = 1;
+      X[i][1] = i.toDouble();
+      final ang = 2 * math.pi * i / 7;
+      X[i][2] = math.sin(ang);
+      X[i][3] = math.cos(ang);
+      X[i][4] = i > 0 ? dias[i - 1].ventas.toDouble() : 0;
+      X[i][5] = dias[i].egresos.toDouble();
     }
-    final mediaX = sumaX / n, mediaY = sumaY / n;
-    final varianza = sumaXX / n - mediaX * mediaX;
-    final pendiente = varianza == 0 ? 0.0 : (sumaXY / n - mediaX * mediaY) / varianza;
-    double tendencia(int t) => mediaY + pendiente * (t - mediaX);
+    final beta = _minimosCuadrados(X, y, p);
+    if (beta == null) return const [];
 
-    // Media de los residuos por día de la semana.
-    final sumas = List<double>.filled(7, 0);
-    final cuentas = List<int>.filled(7, 0);
+    final egresosPromedio =
+        dias.map((d) => d.egresos.toDouble()).reduce((a, b) => a + b) / n;
+    final res = <int>[];
+    var lagY = dias[n - 1].ventas.toDouble();
+    for (var k = 0; k < 7; k++) {
+      final i = n + k;
+      final ang = 2 * math.pi * i / 7;
+      final features = <double>[
+        1,
+        i.toDouble(),
+        math.sin(ang),
+        math.cos(ang),
+        lagY,
+        egresosPromedio,
+      ];
+      var valor = 0.0;
+      for (var j = 0; j < p; j++) {
+      valor += beta[j] * features[j];
+    }
+      if (!valor.isFinite || valor < 0) valor = 0;
+      res.add(valor.round());
+      lagY = valor;
+    }
+    return res;
+  }
+
+  /// Resuelve (X'X)β = X'y por eliminación de Gauss con pivote parcial.
+  List<double>? _minimosCuadrados(
+      List<List<double>> X, List<double> y, int p) {
+    final A = List.generate(p, (_) => List<double>.filled(p, 0));
+    final b = List<double>.filled(p, 0);
+    final n = X.length;
     for (var i = 0; i < n; i++) {
-      final fecha = DateTime.tryParse(dias[i].fecha);
-      if (fecha == null) continue;
-      final d = (fecha.weekday - 1) % 7;
-      sumas[d] += dias[i].ventas - tendencia(i);
-      cuentas[d] += 1;
+      for (var j = 0; j < p; j++) {
+        b[j] += X[i][j] * y[i];
+        for (var k = 0; k < p; k++) {
+          A[j][k] += X[i][j] * X[i][k];
+        }
+      }
     }
-    final factores =
-        List<double>.generate(7, (d) => cuentas[d] == 0 ? 0 : sumas[d] / cuentas[d]);
-
-    final ultima = DateTime.tryParse(dias[n - 1].fecha) ?? DateTime.now();
-    return List<int>.generate(7, (k) {
-      final fecha = ultima.add(Duration(days: k + 1));
-      final valor = tendencia(n + k) + factores[(fecha.weekday - 1) % 7];
-      return valor.isFinite && valor > 0 ? valor.round() : 0;
-    });
+    final M = List.generate(p, (i) => [...A[i], b[i]]);
+    for (var col = 0; col < p; col++) {
+      var piv = col;
+      var mejor = M[col][col].abs();
+      for (var r = col + 1; r < p; r++) {
+        if (M[r][col].abs() > mejor) {
+          mejor = M[r][col].abs();
+          piv = r;
+        }
+      }
+      if (mejor < 1e-12) return null;
+      if (piv != col) {
+        final tmp = M[col];
+        M[col] = M[piv];
+        M[piv] = tmp;
+      }
+      final pv = M[col][col];
+      for (var j = col; j <= p; j++) {
+      M[col][j] /= pv;
+    }
+      for (var r = 0; r < p; r++) {
+        if (r == col) continue;
+        final factor = M[r][col];
+        if (factor != 0) {
+          for (var j = col; j <= p; j++) {
+            M[r][j] -= factor * M[col][j];
+          }
+        }
+      }
+    }
+    return List<double>.generate(p, (i) => M[i][p]);
   }
 
   @override
@@ -124,8 +183,9 @@ class _PronosticoGestionState extends State<PronosticoGestion> {
         Text('Próximos 7 días', style: Brand.titulo(24, color: Brand.texto)),
         const SizedBox(height: 4),
         Text(
-          'Proyección con la tendencia de las últimas semanas y el peso de '
-          'cada día. Datos: ${dias.length} días de ventas.',
+          'Proyección SARIMAX con tendencia, estacionalidad semanal, '
+          'término autorregresivo y egresos como variable externa. '
+          'Datos: ${dias.length} días de ventas.',
           style: const TextStyle(color: Brand.textoSuave, fontSize: 13),
         ),
         const SizedBox(height: 14),

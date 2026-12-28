@@ -3,6 +3,7 @@ mod caja;
 mod caja_datos;
 mod checkout_reglas;
 mod egresos;
+mod ingresos;
 mod gestion;
 mod gestion_calculo;
 mod gestion_reglas;
@@ -2201,6 +2202,10 @@ fn router() -> Router<'static, ()> {
         .post_async("/api/admin/egresos", egresos::crear)
         .put_async("/api/admin/egresos/:id", egresos::actualizar)
         .delete_async("/api/admin/egresos/:id", egresos::borrar)
+        .get_async("/api/admin/ingresos", ingresos::listar)
+        .post_async("/api/admin/ingresos", ingresos::crear)
+        .put_async("/api/admin/ingresos/:id", ingresos::actualizar)
+        .delete_async("/api/admin/ingresos/:id", ingresos::borrar)
         .get_async("/api/admin/caja", caja::estado)
         .post_async("/api/admin/caja/abrir", caja::abrir)
         .post_async("/api/admin/caja/cerrar", caja::cerrar)

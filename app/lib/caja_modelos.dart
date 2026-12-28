@@ -21,6 +21,24 @@ class Egreso {
       );
 }
 
+/// Ingreso manual del dueño (no pedido).
+class Ingreso {
+  final int id, monto;
+  final String descripcion, fecha;
+  const Ingreso({
+    required this.id,
+    required this.descripcion,
+    required this.monto,
+    required this.fecha,
+  });
+  factory Ingreso.fromJson(Map<String, dynamic> j) => Ingreso(
+        id: aEntero(j['id']),
+        descripcion: j['descripcion'] as String? ?? '',
+        monto: aEntero(j['monto']),
+        fecha: j['fecha'] as String? ?? '',
+      );
+}
+
 class SesionCaja {
   final int id, montoInicial;
   final String abiertaEn;

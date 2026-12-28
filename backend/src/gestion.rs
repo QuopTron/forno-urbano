@@ -8,6 +8,7 @@ use wasm_bindgen::JsValue;
 use worker::*;
 
 use crate::egresos::EgresoRow;
+use crate::ingresos::IngresoRow;
 use crate::gestion_calculo::{
     agrupar_egresos, mas_vendidos, por_dia, resumen_ganancias, resumen_pedidos,
 };
@@ -48,6 +49,12 @@ pub async fn resumen(req: Request, ctx: RouteContext<()>) -> Result<Response> {
         .all()
         .await?;
     let egresos: Vec<EgresoRow> = res.results()?;
+    let res = db
+        .prepare("SELECT id, descripcion, monto, fecha, creado_en FROM ingresos WHERE fecha >= ? AND fecha <= ? ORDER BY fecha DESC, id DESC")
+        .bind(&[JsValue::from_str(&desde), JsValue::from_str(&hasta)])?
+        .all()
+        .await?;
+    let ingresos: Vec<IngresoRow> = res.results()?;
     // Solo las cuentas del local, no los pedidos de los clientes.
     let res = db
         .prepare("SELECT u.nombre AS nombre, COUNT(*) AS pedidos, SUM(p.total) AS total FROM pedidos p JOIN usuarios u ON u.id = p.usuario_id WHERE u.rol IN ('dueno', 'empleado') AND p.estado != 'cancelado' AND date(p.creado_en, '-4 hours') >= ? AND date(p.creado_en, '-4 hours') <= ? GROUP BY p.usuario_id ORDER BY total DESC")
@@ -60,7 +67,7 @@ pub async fn resumen(req: Request, ctx: RouteContext<()>) -> Result<Response> {
         .first(Some("n"))
         .await?;
 
-    let ganancias = resumen_ganancias(&pedidos, &egresos);
+    let ganancias = resumen_ganancias(&pedidos, &egresos, &ingresos);
     let cobrado = ganancias["cobrado"].as_i64().unwrap_or(0);
     let total_egresos = ganancias["egresos"].as_i64().unwrap_or(0);
     let puntos = calcular_puntos(&pedidos, abiertas.unwrap_or(0) > 0, cobrado, total_egresos);

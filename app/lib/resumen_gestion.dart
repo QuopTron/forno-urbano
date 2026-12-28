@@ -25,6 +25,7 @@ class ResumenGestionVista extends StatelessWidget {
         FilaMetrica('Ventas', formatBs(g.ventas)),
         FilaMetrica('Cobrado (pago confirmado)', formatBs(g.cobrado)),
         FilaMetrica('Por cobrar', formatBs(g.porCobrar), suave: true),
+        FilaMetrica('Ingresos manuales', formatBs(g.ingresos), suave: true),
         FilaMetrica('Egresos', formatBs(g.egresos)),
         const Divider(height: 1),
         FilaMetrica('Ganancia neta (cobrado − egresos)', formatBs(g.neto),

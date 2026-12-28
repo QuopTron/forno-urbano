@@ -618,6 +618,51 @@ class Api {
     await _send('DELETE', '/api/admin/egresos/$id', token: token);
   }
 
+  /// Ingresos manuales del dueño (no pedidos).
+  static Future<List<Ingreso>> adminIngresos(String token,
+      {String? desde, String? hasta}) async {
+    final q = <String>[];
+    if (desde != null) q.add('desde=$desde');
+    if (hasta != null) q.add('hasta=$hasta');
+    final ruta = '/api/admin/ingresos${q.isEmpty ? '' : '?${q.join('&')}'}';
+    final data = await _get(ruta, token: token);
+    return ((data['ingresos'] as List?) ?? const [])
+        .map((e) => Ingreso.fromJson((e as Map).cast<String, dynamic>()))
+        .toList();
+  }
+
+  static Future<Ingreso> adminCrearIngreso(String token,
+      {required String descripcion,
+      required int monto,
+      required String fecha}) async {
+    final data = await _send('POST', '/api/admin/ingresos', token: token, body: {
+      'descripcion': descripcion,
+      'monto': monto,
+      'fecha': fecha,
+    });
+    return Ingreso.fromJson(
+        (data['ingreso'] as Map).cast<String, dynamic>());
+  }
+
+  static Future<Ingreso> adminActualizarIngreso(String token, int id,
+      {required String descripcion,
+      required int monto,
+      required String fecha}) async {
+    final data = await _send('PUT', '/api/admin/ingresos/$id',
+        token: token,
+        body: {
+          'descripcion': descripcion,
+          'monto': monto,
+          'fecha': fecha,
+        });
+    return Ingreso.fromJson(
+        (data['ingreso'] as Map).cast<String, dynamic>());
+  }
+
+  static Future<void> adminBorrarIngreso(String token, int id) async {
+    await _send('DELETE', '/api/admin/ingresos/$id', token: token);
+  }
+
   /// Estado de la caja: sesión abierta, efectivo de la sesión y arqueos.
   static Future<EstadoCaja> adminCaja(String token) async {
     final data = await _get('/api/admin/caja', token: token);
