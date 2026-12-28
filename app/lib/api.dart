@@ -168,6 +168,27 @@ class Api {
         (data['pedido'] as Map).cast<String, dynamic>());
   }
 
+  /// Venta rápida en el local: queda como recojo cobrado y entregado.
+  static Future<Pedido> adminVentaRapida(
+    String token, {
+    required List<Map<String, dynamic>> items,
+    String pagoMetodo = 'efectivo',
+    String? nombre,
+    int? pagaCon,
+  }) async {
+    final data = await _send('POST', '/api/admin/venta-rapida',
+        token: token,
+        body: {
+          'items': items,
+          'pago_metodo': pagoMetodo,
+          if (nombre != null && nombre.trim().isNotEmpty)
+            'nombre': nombre.trim(),
+          if (pagaCon != null && pagaCon > 0) 'paga_con': pagaCon,
+        });
+    return Pedido.fromJson(
+        (data['pedido'] as Map).cast<String, dynamic>());
+  }
+
   static Future<Pedido> getOrder(String codigo, String token) async {
     final data = await _get('/api/orders/${Uri.encodeComponent(codigo)}',
         token: token);

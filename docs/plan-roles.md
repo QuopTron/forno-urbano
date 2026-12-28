@@ -261,3 +261,11 @@ Confirmado: los 4 roles del negocio son cliente, dueño, empleado y motociclista
 - Probado con la API local 8789: alta sin CI rechazada, alta con CI y foto aceptada, carnet leído (3.192 bytes), CI editado y CI corto rechazado; en la web, la lista con CI, la foto abierta y el formulario del moto.
 - El pronóstico se miró con 35 días de pedidos de prueba; después borré esos pedidos y el usuario de prueba.
 - Sin publicar en Pages y sin commit al momento de documentar.
+
+### Venta rápida en el local y ventas por empleado (hecho, 28 dic 2026)
+- Panel > Venta rápida (`venta_rapida_dialog.dart`): solo la carta. Se toca un producto para sumarlo, se elige Efectivo o QR y se toca "Cobrar". El aviso de la venta muestra el código y el total, y el carrito se vacía para la siguiente venta.
+- Backend: `POST /api/admin/venta-rapida` (dueño y empleados con `pedidos.gestionar`) crea el pedido como recojo, pagado y entregado, con el nombre de quien cobra en `usuario_id`. No pide datos del cliente y no admite envío.
+- Gestión > Resumen: nueva sección "Ventas por empleado" con el total y la cantidad de cobros de cada cuenta del local (`por_empleado` en `GET /api/admin/gestion`).
+- La venta rápida no muestra "Ver comprobante": se cobra en el mostrador, sin foto.
+- Probado con la API local 8789: 401 sin sesión, 403 con cliente, 400 con venta vacía, pago inválido o producto inexistente; alta en efectivo (Bs 150 con cambio desde Bs 500) y con QR; resumen con las ventas por cuenta. En la web se cobró una venta de Bs 225 (2 Coquetas, 1 Hawaiana y 1 slice) y el resumen mostró Dueño Bs 300 y Empleado Uno Bs 150, en PC y celular.
+- Sin publicar en Pages: falta aplicar la migración `0008` en la base de producción y desplegar el Worker y la app.

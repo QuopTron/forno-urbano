@@ -99,6 +99,23 @@ class ListaPorGrupo extends StatelessWidget {
   }
 }
 
+/// Ventas cobradas por cada cuenta del local.
+class ListaPorEmpleado extends StatelessWidget {
+  final List<VentasEmpleado> ventas;
+  const ListaPorEmpleado(this.ventas, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    if (ventas.isEmpty) return const _Vacio('Sin ventas del local en este período.');
+    return Column(
+      children: [
+        for (final v in ventas)
+          FilaMetrica('${v.nombre} · ${v.pedidos} venta(s)', formatBs(v.total)),
+      ],
+    );
+  }
+}
+
 /// Platos más vendidos: nombre, unidades y total.
 class ListaMasVendidos extends StatelessWidget {
   final List<PlatoVendido> platos;

@@ -15,6 +15,14 @@ use crate::gestion_reglas::fecha_valida;
 use crate::puntos_rojos::calcular as calcular_puntos;
 use crate::{error_response, json_ok, solo_dueno, PedidoRow};
 
+/// Ventas cobradas por cada cuenta del local (dueño y empleados).
+#[derive(serde::Deserialize)]
+struct VentaEmpleadoRow {
+    nombre: String,
+    pedidos: i64,
+    total: i64,
+}
+
 pub async fn resumen(req: Request, ctx: RouteContext<()>) -> Result<Response> {
     if let Err(r) = solo_dueno(&req, &ctx.env).await? {
         return Ok(r);
@@ -40,6 +48,13 @@ pub async fn resumen(req: Request, ctx: RouteContext<()>) -> Result<Response> {
         .all()
         .await?;
     let egresos: Vec<EgresoRow> = res.results()?;
+    // Solo las cuentas del local, no los pedidos de los clientes.
+    let res = db
+        .prepare("SELECT u.nombre AS nombre, COUNT(*) AS pedidos, SUM(p.total) AS total FROM pedidos p JOIN usuarios u ON u.id = p.usuario_id WHERE u.rol IN ('dueno', 'empleado') AND p.estado != 'cancelado' AND date(p.creado_en, '-4 hours') >= ? AND date(p.creado_en, '-4 hours') <= ? GROUP BY p.usuario_id ORDER BY total DESC")
+        .bind(&[JsValue::from_str(&desde), JsValue::from_str(&hasta)])?
+        .all()
+        .await?;
+    let por_empleado: Vec<VentaEmpleadoRow> = res.results()?;
     let abiertas: Option<i64> = db
         .prepare("SELECT COUNT(*) AS n FROM caja_sesiones WHERE cerrada_en IS NULL")
         .first(Some("n"))
@@ -58,6 +73,14 @@ pub async fn resumen(req: Request, ctx: RouteContext<()>) -> Result<Response> {
         "por_grupo": agrupar_egresos(&egresos),
         "mas_vendidos": mas_vendidos(&pedidos),
         "por_dia": por_dia(&pedidos, &egresos),
+        "por_empleado": por_empleado
+            .iter()
+            .map(|v| json!({
+                "nombre": v.nombre,
+                "pedidos": v.pedidos,
+                "total": v.total
+            }))
+            .collect::<Vec<_>>(),
         "puntos_rojos": puntos
     }))
 }

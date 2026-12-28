@@ -18,6 +18,7 @@ mod root;
 mod root_usuarios;
 mod ubicacion_reglas;
 mod ubicaciones;
+mod venta_rapida;
 
 use auth::{hash_password, random_code, sign_token, verify_token, Claims};
 use base64::engine::general_purpose::STANDARD;
@@ -114,15 +115,15 @@ struct PedidoRow {
 }
 
 #[derive(Deserialize)]
-struct ItemEntrada {
-    id: String,
-    cantidad: i64,
+pub(crate) struct ItemEntrada {
+    pub(crate) id: String,
+    pub(crate) cantidad: i64,
     /// Porciones elegidas (6 a 8 por defecto); None o 0 = pizza entera.
     #[serde(default)]
-    porciones: Option<i64>,
+    pub(crate) porciones: Option<i64>,
     /// Ids de aditamentos activos que agregó el cliente.
     #[serde(default)]
-    aditamentos: Option<Vec<String>>,
+    pub(crate) aditamentos: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -269,7 +270,7 @@ struct UsuarioPatch {
 
 // ---------- Helpers ----------
 
-fn js_opt(v: &Option<String>) -> JsValue {
+pub(crate) fn js_opt(v: &Option<String>) -> JsValue {
     match v {
         Some(s) => JsValue::from_str(s),
         None => JsValue::NULL,
@@ -398,7 +399,7 @@ fn limpiar_permisos(lista: &[String]) -> Vec<String> {
     out
 }
 
-fn pedido_json(p: &PedidoRow, publico: bool) -> Value {
+pub(crate) fn pedido_json(p: &PedidoRow, publico: bool) -> Value {
     let items: Value = serde_json::from_str(&p.items).unwrap_or_else(|_| json!([]));
     let mut v = json!({
         "codigo": p.codigo,
@@ -418,7 +419,10 @@ fn pedido_json(p: &PedidoRow, publico: bool) -> Value {
         "moto_id": p.moto_id,
         "moto_estado": p.moto_estado,
         "moto_precio": p.moto_precio,
-        "tiene_comprobante": p.pago_metodo != "efectivo" && p.pago_estado != "pendiente",
+        // La venta rápida del local se cobra en el mostrador, sin comprobante.
+        "tiene_comprobante": p.notas.as_deref() != Some("Venta rápida en el local")
+            && p.pago_metodo != "efectivo"
+            && p.pago_estado != "pendiente",
         "creado_en": p.creado_en,
         "actualizado_en": p.actualizado_en
     });
@@ -537,7 +541,7 @@ async fn ensure_owner(env: &Env) -> Result<()> {
     Ok(())
 }
 
-async fn listar_productos(db: &D1Database) -> Result<Vec<ProductoRow>> {
+pub(crate) async fn listar_productos(db: &D1Database) -> Result<Vec<ProductoRow>> {
     let res = db
         .prepare("SELECT id, nombre, categoria, ingredientes, precio, imagen, destacado, revisar, orden FROM productos ORDER BY orden ASC, rowid ASC")
         .all()
@@ -613,7 +617,7 @@ pub(crate) async fn solo_root(
     Ok(Ok(usuario))
 }
 
-async fn pedido_por_codigo(db: &D1Database, codigo: &str) -> Result<Option<PedidoRow>> {
+pub(crate) async fn pedido_por_codigo(db: &D1Database, codigo: &str) -> Result<Option<PedidoRow>> {
     db.prepare("SELECT id, codigo, nombre, telefono, metodo, direccion, notas, items, total, estado, pago_estado, pago_metodo, envio, paga_con, recojo_hora, moto_id, moto_estado, moto_precio, creado_en, actualizado_en, usuario_id FROM pedidos WHERE codigo = ?")
         .bind(&[JsValue::from_str(codigo)])?
         .first(None)
@@ -2178,6 +2182,7 @@ fn router() -> Router<'static, ()> {
         .get_async("/api/auth/me", yo)
         .patch_async("/api/auth/me", actualizar_perfil)
         .get_async("/api/admin/orders", admin_pedidos)
+        .post_async("/api/admin/venta-rapida", venta_rapida::crear)
         .patch_async("/api/admin/orders/:codigo", admin_patch_pedido)
         .delete_async("/api/admin/orders/:codigo", admin_borrar_pedido)
         .get_async("/api/admin/orders/:codigo/comprobante", admin_comprobante)

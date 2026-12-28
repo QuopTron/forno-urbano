@@ -101,6 +101,22 @@ class PuntoRojo {
       );
 }
 
+/// Ventas cobradas por una cuenta del local (dueño o empleado).
+class VentasEmpleado {
+  final String nombre;
+  final int pedidos, total;
+  const VentasEmpleado({
+    required this.nombre,
+    required this.pedidos,
+    required this.total,
+  });
+  factory VentasEmpleado.fromJson(Map<String, dynamic> j) => VentasEmpleado(
+        nombre: j['nombre'] as String? ?? '',
+        pedidos: aEntero(j['pedidos']),
+        total: aEntero(j['total']),
+      );
+}
+
 class ResumenGestion {
   final String desde, hasta;
   final GananciasGestion ganancias;
@@ -108,6 +124,7 @@ class ResumenGestion {
   final List<GrupoEgreso> porGrupo;
   final List<PlatoVendido> masVendidos;
   final List<DiaGestion> porDia;
+  final List<VentasEmpleado> porEmpleado;
   final List<PuntoRojo> puntosRojos;
   const ResumenGestion({
     required this.desde,
@@ -117,6 +134,7 @@ class ResumenGestion {
     required this.porGrupo,
     required this.masVendidos,
     required this.porDia,
+    this.porEmpleado = const [],
     required this.puntosRojos,
   });
   factory ResumenGestion.fromJson(Map<String, dynamic> j) => ResumenGestion(
@@ -128,6 +146,9 @@ class ResumenGestion {
         masVendidos:
             aListaMapa(j['mas_vendidos']).map(PlatoVendido.fromJson).toList(),
         porDia: aListaMapa(j['por_dia']).map(DiaGestion.fromJson).toList(),
+        porEmpleado: aListaMapa(j['por_empleado'])
+            .map(VentasEmpleado.fromJson)
+            .toList(),
         puntosRojos:
             aListaMapa(j['puntos_rojos']).map(PuntoRojo.fromJson).toList(),
       );

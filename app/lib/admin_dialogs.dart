@@ -15,6 +15,7 @@ import 'negocio_tab.dart';
 import 'reportar_error_dialog.dart';
 import 'theme.dart';
 import 'utils.dart';
+import 'venta_rapida_dialog.dart';
 import 'widgets.dart';
 
 // ============================================================
@@ -49,6 +50,13 @@ class _AdminDialogState extends State<AdminDialog> {
         label: 'Cocina',
         icon: Icons.local_fire_department_rounded,
         color: Brand.amarillo
+      ));
+    }
+    if (state.can('pedidos.gestionar')) {
+      tabs.add((
+        label: 'Venta rápida',
+        icon: Icons.point_of_sale_rounded,
+        color: Brand.verdeOscuro
       ));
     }
     if (state.can('productos.gestionar')) {
@@ -229,12 +237,59 @@ class _AdminDialogState extends State<AdminDialog> {
               child: switch (tabs[tab].label) {
                 'Pedidos' => _OrdersTab(key: const ValueKey('orders')),
                 'Cocina' => const CocinaTab(key: ValueKey('cocina')),
+                'Venta rápida' => const _VentaRapidaTab(key: ValueKey('venta')),
                 'Productos' => _ProductsTab(key: const ValueKey('products')),
                 'QR y pago' => _QrTab(key: const ValueKey('qr')),
                 'Negocio' => const NegocioTab(key: ValueKey('negocio')),
                 'Gestión' => const GestionTab(key: ValueKey('gestion')),
                 _ => _UsersTab(key: const ValueKey('users')),
               },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ------------------------------------------------------------
+// Pestaña: Venta rápida en el local
+// ------------------------------------------------------------
+class _VentaRapidaTab extends StatelessWidget {
+  const _VentaRapidaTab({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const BrandIcon(Icons.point_of_sale_rounded,
+                color: Brand.verdeOscuro, size: 34, padding: 14),
+            const SizedBox(height: 12),
+            const Text('Cobrar en el local',
+                style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 16,
+                    color: Brand.texto)),
+            const SizedBox(height: 6),
+            const Text(
+              'Solo la carta, sin datos del cliente. El cobro queda como recojo '
+              'pagado y entregado, y suma a las ventas de tu cuenta.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Brand.textoSuave),
+            ),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                  backgroundColor: Brand.verdeOscuro),
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (_) => const VentaRapidaDialog(),
+              ),
+              icon: const Icon(Icons.add_shopping_cart_rounded),
+              label: const Text('Nueva venta'),
             ),
           ],
         ),
