@@ -62,14 +62,24 @@ class _PronosticoGestionState extends State<PronosticoGestion> {
     }
   }
 
+  /// Festivos de Bolivia (fecha ISO) que afectan la demanda. Se usan como
+  /// variable externa adicional del SARIMAX.
+  static const _festivos = <String>{
+    '2026-01-01', '2026-02-16', '2026-02-17', '2026-04-02', '2026-04-03',
+    '2026-05-01', '2026-06-04', '2026-06-21', '2026-08-06', '2026-11-02',
+    '2026-12-25', '2027-01-01', '2027-02-08', '2027-02-09', '2027-03-25',
+    '2027-03-26', '2027-05-01', '2027-06-21', '2027-08-06', '2027-11-02',
+    '2027-12-25',
+  };
+
   /// SARIMAX aproximado: regresión lineal con tendencia, estacionalidad
-  /// semanal (seno/coseno), un término autorregresivo (AR(1)) y una variable
-  /// externa (los egresos del día). Se resuelve por mínimos cuadrados.
-  /// Devuelve los 7 montos siguientes.
+  /// semanal (seno/coseno), un término autorregresivo (AR(1)) y dos variables
+  /// externas: los egresos del día y si el día es festivo. Se resuelve por
+  /// mínimos cuadrados. Devuelve los 7 montos siguientes.
   List<int> _proyectar(List<DiaGestion> dias) {
     final n = dias.length;
     if (n < 8) return const [];
-    const p = 6; // intercepto, tendencia, seno, coseno, AR(1), egresos
+    const p = 7; // intercepto, tendencia, seno, coseno, AR(1), egresos, festivo
     final X = List.generate(n, (_) => List<double>.filled(p, 0));
     final y = List<double>.generate(n, (i) => dias[i].ventas.toDouble());
     for (var i = 0; i < n; i++) {
@@ -80,6 +90,7 @@ class _PronosticoGestionState extends State<PronosticoGestion> {
       X[i][3] = math.cos(ang);
       X[i][4] = i > 0 ? dias[i - 1].ventas.toDouble() : 0;
       X[i][5] = dias[i].egresos.toDouble();
+      X[i][6] = _festivos.contains(dias[i].fecha) ? 1 : 0;
     }
     final beta = _minimosCuadrados(X, y, p);
     if (beta == null) return const [];
@@ -88,8 +99,13 @@ class _PronosticoGestionState extends State<PronosticoGestion> {
         dias.map((d) => d.egresos.toDouble()).reduce((a, b) => a + b) / n;
     final res = <int>[];
     var lagY = dias[n - 1].ventas.toDouble();
+    final ultima = DateTime.tryParse(dias.last.fecha) ?? DateTime.now();
     for (var k = 0; k < 7; k++) {
       final i = n + k;
+      final fecha = ultima.add(Duration(days: k + 1));
+      final iso = '${fecha.year.toString().padLeft(4, '0')}-'
+          '${fecha.month.toString().padLeft(2, '0')}-'
+          '${fecha.day.toString().padLeft(2, '0')}';
       final ang = 2 * math.pi * i / 7;
       final features = <double>[
         1,
@@ -98,6 +114,7 @@ class _PronosticoGestionState extends State<PronosticoGestion> {
         math.cos(ang),
         lagY,
         egresosPromedio,
+        _festivos.contains(iso) ? 1 : 0,
       ];
       var valor = 0.0;
       for (var j = 0; j < p; j++) {
@@ -184,7 +201,7 @@ class _PronosticoGestionState extends State<PronosticoGestion> {
         const SizedBox(height: 4),
         Text(
           'Proyección SARIMAX con tendencia, estacionalidad semanal, '
-          'término autorregresivo y egresos como variable externa. '
+          'término autorregresivo y dos variables externas: egresos y festivos. '
           'Datos: ${dias.length} días de ventas.',
           style: const TextStyle(color: Brand.textoSuave, fontSize: 13),
         ),
