@@ -269,3 +269,10 @@ Confirmado: los 4 roles del negocio son cliente, dueño, empleado y motociclista
 - La venta rápida no muestra "Ver comprobante": se cobra en el mostrador, sin foto.
 - Probado con la API local 8789: 401 sin sesión, 403 con cliente, 400 con venta vacía, pago inválido o producto inexistente; alta en efectivo (Bs 150 con cambio desde Bs 500) y con QR; resumen con las ventas por cuenta. En la web se cobró una venta de Bs 225 (2 Coquetas, 1 Hawaiana y 1 slice) y el resumen mostró Dueño Bs 300 y Empleado Uno Bs 150, en PC y celular.
 - Publicado el 28 dic 2026: `ci` y `carnet_subido` agregadas a `usuarios` en la base D1 de producción, Worker `forno-urbano-api` desplegado y Pages en https://fornourbano.pages.dev (despliegue `47dc4523`).
+
+### Ingresos manuales, pronóstico SARIMAX y despliegue automático (hecho, 28 dic 2026)
+- Gestión > Ingresos: el dueño anota ingresos que no son pedidos (adelantos, devoluciones, etc.) con descripción, monto y fecha; se pueden corregir y borrar. Se suman a las ganancias (`ingresos` en `GET /api/admin/gestion`).
+- El pronóstico dejó de ser tendencia + día de la semana: ahora es una regresión SARIMAX con tendencia, estacionalidad semanal, término autorregresivo AR(1) y los egresos como variable externa (mínimos cuadrados).
+- `.github/workflows/deploy.yml`: despliega el Worker y la app en cada push a `main` usando los secretos `CLOUDFLARE_API_TOKEN` y `CLOUDFLARE_ACCOUNT_ID` del repositorio. El token queda centralizado ahí y no en el código.
+- Probado con la API local 8789: alta, edición, borrado y total en ganancias (120 → neto 570). El resumen mostró la línea "Ingresos manuales" y el pronóstico siguió generando los 7 días.
+- Publicado: tabla `ingresos` en la base D1 de producción, Worker `f2324f7d` y Pages `d7a0a46e`. Código en GitHub (`main`).
