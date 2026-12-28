@@ -47,7 +47,9 @@ class _AuthDialogState extends State<AuthDialog> {
 
   Future<void> _enviar() async {
     final state = AppScope.read(context);
-    final correo = _correo.text.trim().toLowerCase();
+    // Al registrarse el correo se guarda en minúsculas; al entrar se respeta.
+    final texto = _correo.text.trim();
+    final correo = _registro ? texto.toLowerCase() : texto;
     final pass = _pass.text;
     if (_registro) {
       if (_nombre.text.trim().length < 2) {
@@ -68,7 +70,7 @@ class _AuthDialogState extends State<AuthDialog> {
         return;
       }
     } else if (correo.isEmpty || pass.isEmpty) {
-      setState(() => _error = 'Escribe tu correo o usuario y tu contraseña.');
+      setState(() => _error = 'Escribe tu usuario o correo y tu contraseña.');
       return;
     }
     setState(() {
@@ -109,24 +111,26 @@ class _AuthDialogState extends State<AuthDialog> {
   @override
   Widget build(BuildContext context) {
     return ModalShell(
-      title: _registro ? 'Crear cuenta' : 'Iniciar sesión',
-      icon: Icons.account_circle_rounded,
+      title: _registro ? 'Crear cuenta' : 'Entrar',
+      icon: _registro ? Icons.person_add_alt_1_rounded : Icons.lock_open_rounded,
       iconColor: Brand.azul,
       maxWidth: 430,
       child: AutofillGroup(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
-              'Entra a tu cuenta para hacer tu pedido, pagar con QR y seguir su estado.',
-              style: TextStyle(color: Brand.textoSuave, fontSize: 13.5),
+            Text(
+              _registro
+                  ? 'Crea tu cuenta de cliente para pedir, pagar con QR y seguir tu pedido.'
+                  : 'Un solo acceso. El cliente usa su correo. El personal del local usa su usuario y entra al panel.',
+              style: const TextStyle(color: Brand.textoSuave, fontSize: 13.5),
             ),
             const SizedBox(height: 12),
             Row(
               children: [
                 Expanded(
                   child: _ModoBtn(
-                    label: 'Iniciar sesión',
+                    label: 'Entrar',
                     icon: Icons.login_rounded,
                     color: Brand.azul,
                     selected: !_registro,
@@ -185,12 +189,12 @@ class _AuthDialogState extends State<AuthDialog> {
               keyboardType: TextInputType.emailAddress,
               textInputAction: TextInputAction.next,
               decoration: InputDecoration(
-                labelText: _registro ? 'Correo electrónico' : 'Correo o usuario',
+                labelText: _registro ? 'Correo electrónico' : 'Usuario o correo',
                 prefixIcon:
                     const Icon(Icons.alternate_email_rounded, color: Brand.morado),
                 helperText: _registro
                     ? 'Con este correo inicias sesión y recuperas tu cuenta.'
-                    : null,
+                    : 'Cliente: tu correo. Personal: tu usuario.',
               ),
             ),
             const SizedBox(height: 10),

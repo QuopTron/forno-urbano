@@ -394,6 +394,8 @@ class Api {
     required List<String> permisos,
     String rol = 'empleado',
     String? telefono,
+    String ci = '',
+    String? carnet,
   }) async {
     final data = await _send('POST', '/api/admin/users', token: token, body: {
       'nombre': nombre,
@@ -403,6 +405,8 @@ class Api {
       'rol': rol,
       if (telefono != null && telefono.trim().isNotEmpty)
         'telefono': telefono.trim(),
+      if (ci.trim().isNotEmpty) 'ci': ci.trim(),
+      if (carnet != null && carnet.isNotEmpty) 'carnet': carnet,
     });
     return Usuario.fromJson(
         (data['usuario'] as Map).cast<String, dynamic>());
@@ -416,6 +420,8 @@ class Api {
     List<String>? permisos,
     bool? activo,
     String? telefono,
+    String? ci,
+    String? carnet,
   }) async {
     final data = await _send('PATCH', '/api/admin/users/$id',
         token: token,
@@ -425,6 +431,8 @@ class Api {
           if (permisos != null) 'permisos': permisos,
           if (activo != null) 'activo': activo,
           if (telefono != null) 'telefono': telefono,
+          if (ci != null) 'ci': ci,
+          if (carnet != null && carnet.isNotEmpty) 'carnet': carnet,
         });
     return Usuario.fromJson(
         (data['usuario'] as Map).cast<String, dynamic>());
@@ -432,6 +440,15 @@ class Api {
 
   static Future<void> adminDeleteUser(String token, int id) async {
     await _send('DELETE', '/api/admin/users/$id', token: token);
+  }
+
+  /// Foto del carnet del motociclista que subió el dueño.
+  static Future<Uint8List> adminCarnet(String token, int id) async {
+    final data = await _get('/api/admin/users/$id/carnet', token: token);
+    final texto = data['imagen'] as String? ?? '';
+    final coma = texto.indexOf(',');
+    if (coma < 0) throw ApiException('No se pudo leer el carnet.');
+    return base64Decode(texto.substring(coma + 1));
   }
 
   // ---------- Ubicaciones del cliente (1 a 3) ----------

@@ -323,6 +323,8 @@ class Usuario {
   final bool esRoot;
   final String? email;
   final String? telefono;
+  final String ci;
+  final bool carnetSubido;
   final bool activo;
   final List<String> permisos;
 
@@ -337,6 +339,8 @@ class Usuario {
     this.esRoot = false,
     this.email,
     this.telefono,
+    this.ci = '',
+    this.carnetSubido = false,
     required this.activo,
     required this.permisos,
   });
@@ -353,6 +357,8 @@ class Usuario {
         esRoot: j['es_root'] == true || j['rol'] == 'root',
         email: j['email'] as String?,
         telefono: j['telefono'] as String?,
+        ci: j['ci'] as String? ?? '',
+        carnetSubido: j['carnet_subido'] == true,
         activo: j['activo'] == true,
         permisos: ((j['permisos'] as List?) ?? const [])
             .map((e) => e.toString())

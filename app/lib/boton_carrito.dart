@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'app_state.dart';
+import 'auth_dialogs.dart';
 import 'models.dart';
 import 'personalizar_dialog.dart';
 import 'theme.dart';
@@ -54,9 +55,7 @@ class BotonCarrito extends StatelessWidget {
     }
     final esSlice = producto.categoria == 'slice';
     return FilledButton.icon(
-      onPressed: () => esSlice
-          ? estado.addToCart(producto.id)
-          : abrirPersonalizar(context, producto),
+      onPressed: () => _agregar(context, esSlice),
       style: FilledButton.styleFrom(
         backgroundColor: Colors.white,
         foregroundColor: Brand.carbon,
@@ -70,6 +69,29 @@ class BotonCarrito extends StatelessWidget {
       icon: const Icon(Icons.add_shopping_cart_rounded, size: 16),
       label: const Text('Agregar'),
     );
+  }
+
+  /// Para pedir hay que tener sesión: si no, se abre el acceso y sigue.
+  Future<void> _agregar(BuildContext context, bool esSlice) async {
+    final estado = AppScope.read(context);
+    if (!estado.isLogged) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (_) => const AuthDialog(),
+      );
+      if (ok != true) return;
+      // Al entrar, la app puede cambiar de vista: el carrito ya es válido.
+      if (esSlice) {
+        estado.addToCart(producto.id);
+        return;
+      }
+      if (!context.mounted) return;
+    }
+    if (esSlice) {
+      estado.addToCart(producto.id);
+      return;
+    }
+    await abrirPersonalizar(context, producto);
   }
 }
 

@@ -236,3 +236,28 @@ Confirmado: los 4 roles del negocio son cliente, dueño, empleado y motociclista
 - Rendimiento web: cada visor 3D de la carta se crea cuando la fila está a menos de una pantalla y media (`_PizzaRow` con `ScrollController`). Antes se creaban los siete al abrir el inicio. El horno de la portada ya se pausaba al salir de pantalla.
 - `app/web/index.html` precarga `main.dart.js`, `canvaskit.wasm` y las dos fuentes de la marca para que el arranque sea más rápido.
 - Publicado en https://fornourbano.pages.dev (despliegue `132a8ba0`). Commit del rediseño en el repositorio local.
+
+### Un solo acceso y cada rol entra a su vista (hecho, 28 dic 2026)
+- El inicio de sesión de clientes y el antiguo "Acceso del local" ahora son el mismo modal (`AuthDialog` en `auth_dialogs.dart`): título "Entrar", campo "Usuario o correo", contraseña y la pestaña "Crear cuenta" para clientes nuevos.
+- Se borró el `LoginDialog` de `admin_dialogs.dart`, que pedía solo usuario.
+- Al entrar, el rol decide la vista: cliente va a su carta, motociclista a "Mis entregas", root a su panel y dueño o empleado al panel del local. El panel abre en Pedidos para el dueño y en Cocina para el empleado (`_tabInicial` en `admin_dialogs.dart`).
+- La barra superior y el pie muestran un solo botón de acceso. El botón "Panel del local" solo aparece con sesión del personal.
+- Revisado con capturas en local (API 8789, app 8799): cliente1 va a la carta, moto1 a "Mis entregas", admin abre Pedidos del panel, empleado1 abre Cocina y una contraseña mala muestra el error dentro del modal.
+- Sin publicar en Pages y sin commit: falta el pedido del dueño.
+
+### Slice 3D que gira y acceso para agregar (hecho, 28 dic 2026)
+- La promo de porción ya no usa foto en un círculo blanco. Ahora es una porción en 3D, sin fondo, que gira una vuelta completa cada 7 s sobre su propio centro (`app/assets/pizzas3d/slice.html`).
+- La porción se arma con la misma foto y el mismo recorte que la pizza entera de cada sabor: tapa, borde de corteza, base y las dos caras del corte con queso, miga y base tostada.
+- Cada vuelta cambia de sabor (los siete: Coqueta, Hawaiana, Margarita, Atrevida, Deliciosa, Carnívora y Criolla). El visor funde la foto nueva sin recargar.
+- Visor nuevo para la app: `slice3d_view.dart` con versión web (`slice3d_view_web.dart`), celular (`slice3d_view_mobile.dart`) y respaldo vacío (`slice3d_view_stub.dart`). Si el equipo no tiene 3D, se ve la foto de la porción.
+- El botón "Agregar" ahora pide sesión: si no hay usuario, abre el modal de acceso y, al entrar, agrega la porción (o sigue a la personalización si es pizza). Cambio en `boton_carrito.dart`.
+- Revisado con capturas en local: PC 1400 px y celular 390 px, con la porción girando y cambiando de sabor; y el flujo Agregar sin sesión, acceso con `cliente1` y carrito en 1.
+- Sin publicar en Pages y sin commit.
+
+### Registro del moto con carnet y pronóstico de ventas (hecho, 28 dic 2026)
+- El dueño registra al motociclista con su número de carnet (obligatorio) y la foto del carnet. Backend: migración `0008_moto_carnet.sql` (`ci`, `carnet_subido`), la foto va a KV con la clave `carnet:<id>`, y `GET /api/admin/users/:id/carnet` solo responde al dueño.
+- Panel > Usuarios: el formulario muestra "Carnet de identidad" y "Subir foto del carnet" cuando el rol es Motociclista. La lista muestra el CI y un botón para ver la foto (`carnet_dialog.dart`).
+- Gestión > Pronóstico: total y promedio de los próximos 7 días con la tendencia de las últimas cinco semanas y el peso de cada día de la semana (`pronostico_gestion.dart`). Con menos de dos semanas de ventas avisa que no hay datos suficientes.
+- Probado con la API local 8789: alta sin CI rechazada, alta con CI y foto aceptada, carnet leído (3.192 bytes), CI editado y CI corto rechazado; en la web, la lista con CI, la foto abierta y el formulario del moto.
+- El pronóstico se miró con 35 días de pedidos de prueba; después borré esos pedidos y el usuario de prueba.
+- Sin publicar en Pages y sin commit al momento de documentar.

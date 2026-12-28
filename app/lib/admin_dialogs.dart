@@ -6,6 +6,7 @@ import 'api.dart';
 import 'app_state.dart';
 import 'asignar_moto.dart';
 import 'cabecera_horno.dart';
+import 'carnet_dialog.dart';
 import 'cocina_reglas.dart';
 import 'cocina_tab.dart';
 import 'gestion_tab.dart';
@@ -15,119 +16,6 @@ import 'reportar_error_dialog.dart';
 import 'theme.dart';
 import 'utils.dart';
 import 'widgets.dart';
-
-// ============================================================
-// LOGIN ADMIN (modal)
-// ============================================================
-class LoginDialog extends StatefulWidget {
-  const LoginDialog({super.key});
-
-  @override
-  State<LoginDialog> createState() => _LoginDialogState();
-}
-
-class _LoginDialogState extends State<LoginDialog> {
-  final _usuario = TextEditingController();
-  final _pass = TextEditingController();
-  bool _entrando = false;
-  bool _verPass = false;
-  String? _error;
-
-  @override
-  void dispose() {
-    _usuario.dispose();
-    _pass.dispose();
-    super.dispose();
-  }
-
-  Future<void> _entrar() async {
-    if (_usuario.text.trim().isEmpty || _pass.text.isEmpty) {
-      setState(() => _error = 'Escribe tu usuario y contraseña.');
-      return;
-    }
-    setState(() {
-      _entrando = true;
-      _error = null;
-    });
-    try {
-      await AppScope.read(context).login(_usuario.text.trim(), _pass.text);
-      if (mounted) Navigator.of(context).pop(true);
-    } on ApiException catch (e) {
-      if (mounted) setState(() => _error = e.message);
-    } catch (_) {
-      if (mounted) setState(() => _error = 'No se pudo iniciar sesión.');
-    } finally {
-      if (mounted) setState(() => _entrando = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return ModalShell(
-      title: 'Acceso del local',
-      icon: Icons.lock_rounded,
-      iconColor: Brand.rojo,
-      maxWidth: 420,
-      child: AutofillGroup(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text(
-              'Solo para el dueño y su equipo. Desde aquí se ven los pedidos y se confirman los pagos.',
-              style: TextStyle(color: Brand.textoSuave, fontSize: 13.5),
-            ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: _usuario,
-              autofocus: true,
-              textInputAction: TextInputAction.next,
-              decoration: const InputDecoration(
-                labelText: 'Usuario',
-                prefixIcon: Icon(Icons.person_rounded, color: Brand.rojo),
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _pass,
-              obscureText: !_verPass,
-              onSubmitted: (_) => _entrar(),
-              decoration: InputDecoration(
-                labelText: 'Contraseña',
-                prefixIcon:
-                    const Icon(Icons.key_rounded, color: Brand.amarillo),
-                suffixIcon: IconButton(
-                  onPressed: () => setState(() => _verPass = !_verPass),
-                  icon: Icon(
-                    _verPass
-                        ? Icons.visibility_off_rounded
-                        : Icons.visibility_rounded,
-                    color: Brand.textoSuave,
-                  ),
-                ),
-              ),
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: 10),
-              ErrorBox(message: _error!),
-            ],
-            const SizedBox(height: 14),
-            FilledButton.icon(
-              onPressed: _entrando ? null : _entrar,
-              icon: _entrando
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(
-                          strokeWidth: 2, color: Colors.white))
-                  : const Icon(Icons.login_rounded),
-              label: Text(_entrando ? 'Entrando...' : 'Entrar'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
 
 // ============================================================
 // PANEL ADMIN (modal con pestañas)
@@ -140,7 +28,10 @@ class AdminDialog extends StatefulWidget {
 }
 
 class _AdminDialogState extends State<AdminDialog> {
-  int _tab = 0;
+  int? _tab;
+
+  /// El dueño entra a Pedidos; el empleado, a Cocina.
+  int _tabInicial(AppState state) => state.isOwner ? 0 : 1;
 
   @override
   Widget build(BuildContext context) {
@@ -219,7 +110,7 @@ class _AdminDialogState extends State<AdminDialog> {
         ),
       );
     }
-    final tab = _tab.clamp(0, tabs.length - 1);
+    final tab = (_tab ?? _tabInicial(state)).clamp(0, tabs.length - 1);
     final screen = MediaQuery.sizeOf(context);
 
     return AppDialog(
@@ -2033,10 +1924,37 @@ class _UsersTabState extends State<_UsersTab> {
                                     style: const TextStyle(
                                         color: Brand.textoSuave,
                                         fontSize: 12.5)),
+                              if (u.ci.isNotEmpty)
+                                Text('CI: ${u.ci}',
+                                    style: const TextStyle(
+                                        color: Brand.textoSuave,
+                                        fontSize: 12.5)),
                             ],
                           ),
                         ),
                         if (!u.esDueno) ...[
+                          if (u.esMotociclista)
+                            IconButton(
+                              tooltip: u.carnetSubido
+                                  ? 'Ver carnet'
+                                  : 'Sin carnet subido',
+                              onPressed: u.carnetSubido
+                                  ? () {
+                                      final token =
+                                          AppScope.read(context).token;
+                                      if (token == null) return;
+                                      verCarnet(context, token, u.id, u.nombre);
+                                    }
+                                  : null,
+                              icon: Icon(
+                                u.carnetSubido
+                                    ? Icons.badge_rounded
+                                    : Icons.badge_outlined,
+                                color: u.carnetSubido
+                                    ? Brand.verdeOscuro
+                                    : Brand.textoSuave,
+                              ),
+                            ),
                           Switch(
                             value: u.activo,
                             activeThumbColor: Brand.verdeOscuro,
@@ -2137,9 +2055,13 @@ class _UserDialogState extends State<UserDialog> {
   late final TextEditingController _nombre;
   late final TextEditingController _usuario;
   late final TextEditingController _telefono;
+  late final TextEditingController _ci;
   final _pass = TextEditingController();
   final Set<String> _permisos = {};
   late String _rol;
+  String? _carnetNuevo;   // foto nueva elegida, en data URL
+  bool _tieneCarnet = false;
+  bool _eligiendo = false;
   bool _verPass = false;
   bool _guardando = false;
   String? _error;
@@ -2153,6 +2075,8 @@ class _UserDialogState extends State<UserDialog> {
     _nombre = TextEditingController(text: u?.nombre ?? '');
     _usuario = TextEditingController(text: u?.usuario ?? '');
     _telefono = TextEditingController(text: u?.telefono ?? '');
+    _ci = TextEditingController(text: u?.ci ?? '');
+    _tieneCarnet = u?.carnetSubido == true;
     _rol = u?.esCliente == true
         ? 'cliente'
         : (u?.esMotociclista == true ? 'motociclista' : 'empleado');
@@ -2164,6 +2088,7 @@ class _UserDialogState extends State<UserDialog> {
     _nombre.dispose();
     _usuario.dispose();
     _telefono.dispose();
+    _ci.dispose();
     _pass.dispose();
     super.dispose();
   }
@@ -2195,6 +2120,11 @@ class _UserDialogState extends State<UserDialog> {
       setState(() => _error = 'Escribe un teléfono válido.');
       return;
     }
+    // El motociclista se registra con su carnet: el dueño responde por él.
+    if (_rol == 'motociclista' && _ci.text.trim().isEmpty) {
+      setState(() => _error = 'Escribe el carnet del motociclista.');
+      return;
+    }
     setState(() {
       _guardando = true;
       _error = null;
@@ -2208,6 +2138,8 @@ class _UserDialogState extends State<UserDialog> {
           password: _pass.text.isEmpty ? null : _pass.text,
           permisos: _rol == 'cliente' ? null : _permisos.toList(),
           telefono: _telefono.text.trim(),
+          ci: _ci.text.trim(),
+          carnet: _carnetNuevo,
         );
       } else {
         await Api.adminCreateUser(
@@ -2218,6 +2150,8 @@ class _UserDialogState extends State<UserDialog> {
           permisos: _rol == 'cliente' ? const [] : _permisos.toList(),
           rol: _rol,
           telefono: _telefono.text.trim(),
+          ci: _ci.text.trim(),
+          carnet: _carnetNuevo,
         );
       }
       if (mounted) Navigator.of(context).pop(true);
@@ -2227,6 +2161,20 @@ class _UserDialogState extends State<UserDialog> {
       if (mounted) setState(() => _error = 'No se pudo guardar el usuario.');
     } finally {
       if (mounted) setState(() => _guardando = false);
+    }
+  }
+
+  Future<void> _elegirCarnet() async {
+    if (_eligiendo) return;
+    setState(() => _eligiendo = true);
+    try {
+      final foto = await pickImageDataUrl(maxWidth: 1280, quality: 78);
+      if (foto != null && mounted) setState(() => _carnetNuevo = foto);
+    } catch (e) {
+      final texto = e.toString().replaceFirst('Exception: ', '');
+      if (mounted) setState(() => _error = texto);
+    } finally {
+      if (mounted) setState(() => _eligiendo = false);
     }
   }
 
@@ -2351,6 +2299,65 @@ class _UserDialogState extends State<UserDialog> {
                 ),
               ],
             ),
+          ],
+          if (_rol == 'motociclista') ...[
+            const SizedBox(height: 14),
+            TextField(
+              controller: _ci,
+              textCapitalization: TextCapitalization.characters,
+              decoration: const InputDecoration(
+                labelText: 'Carnet de identidad',
+                hintText: 'Ej: 7654321 LP',
+                prefixIcon: Icon(Icons.badge_rounded, color: Brand.verdeOscuro),
+                helperText: 'Obligatorio para registrar al motociclista.',
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Container(
+                  width: 84,
+                  height: 60,
+                  clipBehavior: Clip.antiAlias,
+                  decoration: BoxDecoration(
+                    color: Brand.crema2,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Brand.borde),
+                  ),
+                  child: _carnetNuevo != null
+                      ? Image.memory(base64Decode(_carnetNuevo!.split(',').last),
+                          fit: BoxFit.cover)
+                      : Icon(
+                          _tieneCarnet
+                              ? Icons.check_circle_rounded
+                              : Icons.badge_outlined,
+                          color: _tieneCarnet
+                              ? Brand.verdeOscuro
+                              : Brand.textoSuave,
+                        ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _eligiendo ? null : _elegirCarnet,
+                    icon: const Icon(Icons.photo_camera_rounded, size: 18),
+                    label: Text(
+                      _eligiendo
+                          ? 'Abriendo...'
+                          : _tieneCarnet
+                              ? 'Cambiar foto del carnet'
+                              : 'Subir foto del carnet',
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (_tieneCarnet && _carnetNuevo == null)
+              const Padding(
+                padding: EdgeInsets.only(top: 6),
+                child: Text('Ya tiene una foto de carnet guardada.',
+                    style: TextStyle(color: Brand.textoSuave, fontSize: 12.5)),
+              ),
           ],
           if (_rol != 'cliente') ...[
           const SizedBox(height: 14),

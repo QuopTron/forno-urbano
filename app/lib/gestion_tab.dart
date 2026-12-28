@@ -6,6 +6,7 @@ import 'caja_modelos.dart';
 import 'costos_pizzas.dart';
 import 'egresos_gestion.dart';
 import 'gestion_modelos.dart';
+import 'pronostico_gestion.dart';
 import 'resumen_gestion.dart';
 import 'widgets.dart';
 
@@ -25,7 +26,7 @@ class _GestionTabState extends State<GestionTab> {
   String? _error;
   bool _cargando = true;
 
-  static const _secciones = ['Resumen', 'Egresos', 'Caja', 'Costos'];
+  static const _secciones = ['Resumen', 'Egresos', 'Caja', 'Costos', 'Pronóstico'];
   static const _periodos = ['Hoy', '7 días', 'Mes'];
 
   static String _dos(int n) => n.toString().padLeft(2, '0');
@@ -144,6 +145,7 @@ class _GestionTabState extends State<GestionTab> {
           alCambiar: _recargar,
         ),
       3 => const CostosPizzas(),
+      4 => const PronosticoGestion(),
       _ => _resumen == null
           ? const SizedBox.shrink()
           : ResumenGestionVista(resumen: _resumen!),

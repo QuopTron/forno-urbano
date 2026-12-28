@@ -10,6 +10,7 @@ import 'portada_slides.dart';
 import 'pizza3d_dialog.dart';
 import 'pizza3d_view.dart';
 import 'seccion_negocio.dart';
+import 'slice3d_view.dart';
 import 'theme.dart';
 import 'utils.dart';
 import 'vista_cliente.dart';
@@ -58,7 +59,7 @@ class _HomePageState extends State<HomePage> {
   Future<void> _abrirCarrito() async {
     final state = AppScope.read(context);
     if (!state.isLogged) {
-      await _abrirAuth();
+      await _abrirAcceso();
       return;
     }
     if (state.carrito.isEmpty) {
@@ -92,7 +93,7 @@ class _HomePageState extends State<HomePage> {
   Future<void> _abrirSeguimiento() async {
     final state = AppScope.read(context);
     if (!state.isLogged) {
-      await _abrirAuth();
+      await _abrirAcceso();
       return;
     }
     final res = await showDialog<String>(
@@ -105,14 +106,28 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  Future<void> _abrirAuth() async {
+  /// Un solo acceso: usuario/correo y contraseña. El rol decide la vista.
+  Future<void> _abrirAcceso() async {
     final state = AppScope.read(context);
     final ok = await showDialog<bool>(
       context: context,
       builder: (_) => const AuthDialog(),
     );
-    if (ok == true && mounted) {
+    if (ok != true || !mounted) return;
+    await state.refreshActiveOrder();
+    if (!mounted) return;
+    // Cliente, motociclista y root ya ven su propia vista al iniciar sesión.
+    if (state.isCliente || state.esMotociclista || state.esRoot) {
       showToast(context, 'Sesión iniciada.');
+      return;
+    }
+    // Dueño y empleados entran directo al panel del local.
+    if (state.isStaff) {
+      showToast(context, 'Entraste como ${state.user?.nombre ?? ''}.');
+      await showDialog<void>(
+        context: context,
+        builder: (_) => const AdminDialog(),
+      );
       await state.refreshActiveOrder();
     }
   }
@@ -120,7 +135,7 @@ class _HomePageState extends State<HomePage> {
   Future<void> _abrirCuenta() async {
     final state = AppScope.read(context);
     if (!state.isLogged) {
-      await _abrirAuth();
+      await _abrirAcceso();
       return;
     }
     final res = await showDialog<String>(
@@ -141,18 +156,17 @@ class _HomePageState extends State<HomePage> {
   Future<void> _abrirAdmin() async {
     final state = AppScope.read(context);
     if (!state.isLogged) {
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (_) => const LoginDialog(),
-      );
-      if (ok != true || !mounted) return;
+      await _abrirAcceso();
+      return;
     }
-    if (mounted) {
-      await showDialog<void>(
-        context: context,
-        builder: (_) => const AdminDialog(),
-      );
+    if (state.isCliente) {
+      showToast(context, 'El panel es para el personal del local.');
+      return;
     }
+    await showDialog<void>(
+      context: context,
+      builder: (_) => const AdminDialog(),
+    );
     await state.refreshActiveOrder();
   }
 
@@ -649,17 +663,17 @@ class _TopBar extends StatelessWidget {
                         badgeColor: Brand.verdeOscuro,
                         onTap: onCuenta,
                       ),
-                      const SizedBox(width: 6),
-                      _IconAction(
-                        icon: state.isLogged && state.isStaff
-                            ? Icons.admin_panel_settings_rounded
-                            : Icons.lock_rounded,
-                        tooltip:
-                            state.isStaff ? 'Panel del local' : 'Acceso del local',
-                        color: state.isStaff ? Brand.morado : Brand.textoSuave,
-                        sobreOscuro: !solido,
-                        onTap: onAdmin,
-                      ),
+                      // El acceso es uno solo: este botón abre el panel.
+                      if (state.isStaff) ...[
+                        const SizedBox(width: 6),
+                        _IconAction(
+                          icon: Icons.admin_panel_settings_rounded,
+                          tooltip: 'Panel del local',
+                          color: Brand.morado,
+                          sobreOscuro: !solido,
+                          onTap: onAdmin,
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -1127,14 +1141,15 @@ class _PromoBanner extends StatefulWidget {
 }
 
 class _PromoBannerState extends State<_PromoBanner> {
+  /// Nombre, id del modelo 3D y foto de cada porción.
   static const _sabores = [
-    ('Coqueta', 'assets/pizzas/slice-coqueta.jpg'),
-    ('Hawaiana', 'assets/pizzas/slice-hawaiana.jpg'),
-    ('Margarita', 'assets/pizzas/slice-margarita.jpg'),
-    ('Atrevida', 'assets/pizzas/slice-atrevida.jpg'),
-    ('Deliciosa', 'assets/pizzas/slice-deliciosa.jpg'),
-    ('Carnívora', 'assets/pizzas/slice-carnivora.jpg'),
-    ('Criolla', 'assets/pizzas/slice-criolla.jpg'),
+    ('Coqueta', 'coqueta', 'assets/pizzas/slice-coqueta.jpg'),
+    ('Hawaiana', 'hawaiana', 'assets/pizzas/slice-hawaiana.jpg'),
+    ('Margarita', 'margarita', 'assets/pizzas/slice-margarita.jpg'),
+    ('Atrevida', 'atrevida', 'assets/pizzas/slice-atrevida.jpg'),
+    ('Deliciosa', 'deliciosa', 'assets/pizzas/slice-deliciosa.jpg'),
+    ('Carnívora', 'carnivora', 'assets/pizzas/slice-carnivora.jpg'),
+    ('Criolla', 'criolla', 'assets/pizzas/slice-criolla.jpg'),
   ];
   late int _idx;
   Timer? _timer;
@@ -1143,7 +1158,8 @@ class _PromoBannerState extends State<_PromoBanner> {
   void initState() {
     super.initState();
     _idx = DateTime.now().microsecondsSinceEpoch % _sabores.length;
-    _timer = Timer.periodic(const Duration(milliseconds: 3500), (_) {
+    // Una vuelta del 3D dura 7 s: el sabor cambia al cerrar cada vuelta.
+    _timer = Timer.periodic(const Duration(seconds: 7), (_) {
       if (mounted) setState(() => _idx = (_idx + 1) % _sabores.length);
     });
   }
@@ -1165,7 +1181,8 @@ class _PromoBannerState extends State<_PromoBanner> {
     // Siempre rota una porción de los siete sabores: son fotos de slice, no
     // la pizza entera que trae el producto del menú.
     final sabor = _sabores[_idx];
-    final foto = sabor.$2;
+    final foto = sabor.$3;
+    final idSabor = sabor.$2;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1176,36 +1193,15 @@ class _PromoBannerState extends State<_PromoBanner> {
           child: LayoutBuilder(
             builder: (context, c) {
               final wide = c.maxWidth >= 560;
-              final lado = wide ? 172.0 : 116.0;
-              final fotoSlice = ClipOval(
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 650),
-                  switchInCurve: Curves.easeOutCubic,
-                  transitionBuilder: (hijo, anim) => FadeTransition(
-                    opacity: anim,
-                    child: ScaleTransition(
-                      scale: Tween<double>(begin: 0.94, end: 1).animate(anim),
-                      child: hijo,
-                    ),
-                  ),
-                  child: ProductImage(
-                    foto,
-                    key: ValueKey(foto),
-                    width: lado,
-                    height: lado,
-                  ),
-                ),
-              );
-              final imagen = Container(
+              final lado = wide ? 214.0 : 170.0;
+              // La porción va en 3D, sin círculo ni fondo: flota como las
+              // pizzas del menú. Si el equipo no tiene visor, se ve la foto.
+              final imagen = SizedBox(
                 width: lado,
                 height: lado,
-                decoration: const BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: RadialGradient(
-                    colors: [Color(0x1AFFFFFF), Color(0x00FFFFFF)],
-                  ),
-                ),
-                child: fotoSlice,
+                child: visor3dDisponible
+                    ? visorSlice3d(idSabor)
+                    : ProductImage(foto, width: lado, height: lado),
               );
 
               final texto = Column(
@@ -1646,13 +1642,14 @@ class _FooterSection extends StatelessWidget {
                 style: const TextStyle(fontSize: 13),
               ),
             ),
-            TextButton.icon(
-              style: TextButton.styleFrom(foregroundColor: Colors.white),
-              onPressed: onAdmin,
-              icon: const Icon(Icons.lock_rounded, size: 16),
-              label: const Text('Panel del local',
-                  style: TextStyle(fontSize: 13)),
-            ),
+            if (state.isStaff)
+              TextButton.icon(
+                style: TextButton.styleFrom(foregroundColor: Colors.white),
+                onPressed: onAdmin,
+                icon: const Icon(Icons.admin_panel_settings_rounded, size: 16),
+                label: const Text('Panel del local',
+                    style: TextStyle(fontSize: 13)),
+              ),
           ],
         ),
       ],

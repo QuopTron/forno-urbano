@@ -63,6 +63,8 @@ struct UsuarioRow {
     creado_en: String,
     telefono: Option<String>,
     email: Option<String>,
+    ci: Option<String>,
+    carnet_subido: Option<i64>,
 }
 
 #[derive(Deserialize, Serialize, Clone)]
@@ -246,6 +248,10 @@ struct UsuarioEntrada {
     rol: Option<String>,
     #[serde(default)]
     telefono: Option<String>,
+    #[serde(default)]
+    ci: Option<String>,
+    #[serde(default)]
+    carnet: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -255,6 +261,10 @@ struct UsuarioPatch {
     permisos: Option<Vec<String>>,
     activo: Option<bool>,
     telefono: Option<String>,
+    #[serde(default)]
+    ci: Option<String>,
+    #[serde(default)]
+    carnet: Option<String>,
 }
 
 // ---------- Helpers ----------
@@ -311,6 +321,8 @@ fn usuario_json(u: &UsuarioRow) -> Value {
         "es_root": u.rol == "root",
         "telefono": u.telefono,
         "email": u.email,
+        "ci": u.ci.clone().unwrap_or_default(),
+        "carnet_subido": u.carnet_subido.unwrap_or(0) != 0,
         "activo": u.activo != 0,
         "permisos": permisos_de(u),
         "creado_en": u.creado_en
@@ -557,7 +569,7 @@ async fn usuario_actual(
     };
     let db = env.d1("DB")?;
     let row: Option<UsuarioRow> = db
-        .prepare("SELECT id, nombre, usuario, pass_hash, rol, permisos, activo, creado_en, telefono, email FROM usuarios WHERE id = ?")
+        .prepare("SELECT id, nombre, usuario, pass_hash, rol, permisos, activo, creado_en, telefono, email, ci, carnet_subido FROM usuarios WHERE id = ?")
         .bind(&[JsValue::from_f64(claims.sub as f64)])?
         .first(None)
         .await?;
@@ -609,7 +621,7 @@ async fn pedido_por_codigo(db: &D1Database, codigo: &str) -> Result<Option<Pedid
 }
 
 async fn usuario_por_id(db: &D1Database, id: i64) -> Result<Option<UsuarioRow>> {
-    db.prepare("SELECT id, nombre, usuario, pass_hash, rol, permisos, activo, creado_en, telefono, email FROM usuarios WHERE id = ?")
+    db.prepare("SELECT id, nombre, usuario, pass_hash, rol, permisos, activo, creado_en, telefono, email, ci, carnet_subido FROM usuarios WHERE id = ?")
         .bind(&[JsValue::from_f64(id as f64)])?
         .first(None)
         .await
@@ -984,7 +996,7 @@ async fn login(mut req: Request, ctx: RouteContext<()>) -> Result<Response> {
     }
     let db = ctx.env.d1("DB")?;
     let row: Option<UsuarioRow> = db
-        .prepare("SELECT id, nombre, usuario, pass_hash, rol, permisos, activo, creado_en, telefono, email FROM usuarios WHERE lower(usuario) = ? OR lower(email) = ?")
+        .prepare("SELECT id, nombre, usuario, pass_hash, rol, permisos, activo, creado_en, telefono, email, ci, carnet_subido FROM usuarios WHERE lower(usuario) = ? OR lower(email) = ?")
         .bind(&[JsValue::from_str(&usuario_in), JsValue::from_str(&usuario_in)])?
         .first(None)
         .await?;
@@ -1114,7 +1126,7 @@ async fn registro(mut req: Request, ctx: RouteContext<()>) -> Result<Response> {
         .run()
         .await?;
     let row: Option<UsuarioRow> = db
-        .prepare("SELECT id, nombre, usuario, pass_hash, rol, permisos, activo, creado_en, telefono, email FROM usuarios WHERE lower(usuario) = ?")
+        .prepare("SELECT id, nombre, usuario, pass_hash, rol, permisos, activo, creado_en, telefono, email, ci, carnet_subido FROM usuarios WHERE lower(usuario) = ?")
         .bind(&[JsValue::from_str(&usuario)])?
         .first(None)
         .await?;
@@ -1448,7 +1460,7 @@ async fn admin_motos(req: Request, ctx: RouteContext<()>) -> Result<Response> {
     }
     let db = ctx.env.d1("DB")?;
     let res = db
-        .prepare("SELECT id, nombre, usuario, pass_hash, rol, permisos, activo, creado_en, telefono, email FROM usuarios WHERE rol = 'motociclista' AND activo = 1 ORDER BY nombre ASC")
+        .prepare("SELECT id, nombre, usuario, pass_hash, rol, permisos, activo, creado_en, telefono, email, ci, carnet_subido FROM usuarios WHERE rol = 'motociclista' AND activo = 1 ORDER BY nombre ASC")
         .all()
         .await?;
     let rows: Vec<UsuarioRow> = res.results()?;
@@ -1649,12 +1661,41 @@ async fn admin_listar_usuarios(req: Request, ctx: RouteContext<()>) -> Result<Re
     }
     let db = ctx.env.d1("DB")?;
     let res = db
-        .prepare("SELECT id, nombre, usuario, pass_hash, rol, permisos, activo, creado_en, telefono, email FROM usuarios WHERE rol != 'root' ORDER BY id ASC")
+        .prepare("SELECT id, nombre, usuario, pass_hash, rol, permisos, activo, creado_en, telefono, email, ci, carnet_subido FROM usuarios WHERE rol != 'root' ORDER BY id ASC")
         .all()
         .await?;
     let rows: Vec<UsuarioRow> = res.results()?;
     let usuarios: Vec<Value> = rows.iter().map(usuario_json).collect();
     json_ok(&json!({ "usuarios": usuarios, "acciones": acciones_json() }))
+}
+
+/// Número de carnet del motociclista: letras y números, 5 a 15 caracteres.
+fn normalizar_ci(valor: Option<&String>) -> std::result::Result<String, String> {
+    let t = valor.map(|v| v.trim().to_uppercase()).unwrap_or_default();
+    if t.is_empty() {
+        return Ok(String::new());
+    }
+    if !(5..=15).contains(&t.chars().count()) {
+        return Err("El carnet debe tener entre 5 y 15 caracteres.".into());
+    }
+    if !t.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == ' ') {
+        return Err("El carnet solo lleva letras y números.".into());
+    }
+    Ok(t)
+}
+
+/// Guarda la foto del carnet en KV con la clave carnet:<id>.
+async fn guardar_carnet(
+    kv: &worker::KvStore,
+    id: i64,
+    imagen: &str,
+) -> std::result::Result<(), String> {
+    let bytes = decode_data_url(imagen)?;
+    kv.put_bytes(&format!("carnet:{id}"), &bytes)
+        .map_err(|_| "No se pudo guardar el carnet.".to_string())?
+        .execute()
+        .await
+        .map_err(|_| "No se pudo guardar el carnet.".to_string())
 }
 
 async fn admin_crear_usuario(mut req: Request, ctx: RouteContext<()>) -> Result<Response> {
@@ -1691,6 +1732,13 @@ async fn admin_crear_usuario(mut req: Request, ctx: RouteContext<()>) -> Result<
             return Ok(error_response(400, "Escribe un teléfono válido."));
         }
     }
+    let ci = match normalizar_ci(body.ci.as_ref()) {
+        Ok(c) => c,
+        Err(msg) => return Ok(error_response(400, &msg)),
+    };
+    if rol == "motociclista" && ci.is_empty() {
+        return Ok(error_response(400, "Escribe el carnet del motociclista."));
+    }
     let db = ctx.env.d1("DB")?;
     let existe: Option<i64> = db
         .prepare("SELECT id FROM usuarios WHERE lower(usuario) = ?")
@@ -1702,7 +1750,7 @@ async fn admin_crear_usuario(mut req: Request, ctx: RouteContext<()>) -> Result<
     }
     let permisos = if rol == "cliente" { Vec::new() } else { limpiar_permisos(&body.permisos) };
     let hash = hash_password(&usuario, &password);
-    db.prepare("INSERT INTO usuarios (nombre, usuario, pass_hash, rol, permisos, activo, telefono) VALUES (?, ?, ?, ?, ?, 1, ?)")
+    db.prepare("INSERT INTO usuarios (nombre, usuario, pass_hash, rol, permisos, activo, telefono, ci) VALUES (?, ?, ?, ?, ?, 1, ?, ?)")
         .bind(&[
             JsValue::from_str(&nombre),
             JsValue::from_str(&usuario),
@@ -1710,14 +1758,29 @@ async fn admin_crear_usuario(mut req: Request, ctx: RouteContext<()>) -> Result<
             JsValue::from_str(rol),
             JsValue::from_str(&serde_json::to_string(&permisos)?),
             js_opt(&telefono),
+            JsValue::from_str(&ci),
         ])?
         .run()
         .await?;
-    let row: Option<UsuarioRow> = db
-        .prepare("SELECT id, nombre, usuario, pass_hash, rol, permisos, activo, creado_en, telefono, email FROM usuarios WHERE lower(usuario) = ?")
+    let mut row: Option<UsuarioRow> = db
+        .prepare("SELECT id, nombre, usuario, pass_hash, rol, permisos, activo, creado_en, telefono, email, ci, carnet_subido FROM usuarios WHERE lower(usuario) = ?")
         .bind(&[JsValue::from_str(&usuario)])?
         .first(None)
         .await?;
+    // La foto del carnet se guarda aparte, con el id del usuario nuevo.
+    if let (Some(carnet), Some(u)) = (&body.carnet, &row) {
+        if !carnet.trim().is_empty() {
+            let kv = ctx.kv("KV")?;
+            if let Err(msg) = guardar_carnet(&kv, u.id, carnet).await {
+                return Ok(error_response(400, &msg));
+            }
+            db.prepare("UPDATE usuarios SET carnet_subido = 1 WHERE id = ?")
+                .bind(&[JsValue::from_f64(u.id as f64)])?
+                .run()
+                .await?;
+            row = usuario_por_id(&db, u.id).await?;
+        }
+    }
     match row {
         Some(u) => json_status(201, &json!({ "usuario": usuario_json(&u) })),
         None => Ok(error_response(500, "No se pudo crear el usuario.")),
@@ -1754,6 +1817,8 @@ async fn admin_editar_usuario(mut req: Request, ctx: RouteContext<()>) -> Result
     let mut permisos = permisos_de(&actual);
     let mut activo = actual.activo;
     let mut telefono = actual.telefono.clone();
+    let mut ci = actual.ci.clone().unwrap_or_default();
+    let mut carnet_nuevo = false;
 
     if let Some(n) = &body.nombre {
         let n = n.trim();
@@ -1777,6 +1842,21 @@ async fn admin_editar_usuario(mut req: Request, ctx: RouteContext<()>) -> Result
         }
         telefono = if t.is_empty() { None } else { Some(t) };
     }
+    if let Some(valor) = &body.ci {
+        match normalizar_ci(Some(valor)) {
+            Ok(c) => ci = c,
+            Err(msg) => return Ok(error_response(400, &msg)),
+        }
+    }
+    if let Some(imagen) = &body.carnet {
+        if !imagen.trim().is_empty() {
+            let kv = ctx.kv("KV")?;
+            if let Err(msg) = guardar_carnet(&kv, id, imagen).await {
+                return Ok(error_response(400, &msg));
+            }
+            carnet_nuevo = true;
+        }
+    }
     if let Some(ps) = &body.permisos {
         if actual.rol != "cliente" {
             permisos = limpiar_permisos(ps);
@@ -1789,13 +1869,15 @@ async fn admin_editar_usuario(mut req: Request, ctx: RouteContext<()>) -> Result
         activo = if a { 1 } else { 0 };
     }
 
-    db.prepare("UPDATE usuarios SET nombre = ?, pass_hash = ?, permisos = ?, activo = ?, telefono = ? WHERE id = ?")
+    db.prepare("UPDATE usuarios SET nombre = ?, pass_hash = ?, permisos = ?, activo = ?, telefono = ?, ci = ?, carnet_subido = ? WHERE id = ?")
         .bind(&[
             JsValue::from_str(&nombre),
             JsValue::from_str(&hash),
             JsValue::from_str(&serde_json::to_string(&permisos)?),
             JsValue::from_f64(activo as f64),
             js_opt(&telefono),
+            JsValue::from_str(&ci),
+            JsValue::from_f64(if carnet_nuevo { 1 } else { actual.carnet_subido.unwrap_or(0) } as f64),
             JsValue::from_f64(id as f64),
         ])?
         .run()
@@ -1805,6 +1887,33 @@ async fn admin_editar_usuario(mut req: Request, ctx: RouteContext<()>) -> Result
         return Ok(error_response(404, "Usuario no encontrado."));
     };
     json_ok(&json!({ "usuario": usuario_json(&updated) }))
+}
+
+/// GET /api/admin/users/:id/carnet: foto del carnet que subió el dueño.
+async fn admin_carnet(req: Request, ctx: RouteContext<()>) -> Result<Response> {
+    let user = match usuario_actual(&req, &ctx.env).await? {
+        Ok(u) => u,
+        Err(r) => return Ok(r),
+    };
+    if user.rol != "dueno" {
+        return Ok(error_response(403, "Solo el dueño ve los carnets."));
+    }
+    let Some(id) = parse_id(&ctx, "id") else {
+        return Ok(error_response(400, "Usuario inválido."));
+    };
+    let db = ctx.env.d1("DB")?;
+    let Some(u) = usuario_por_id(&db, id).await? else {
+        return Ok(error_response(404, "Usuario no encontrado."));
+    };
+    if u.carnet_subido.unwrap_or(0) == 0 {
+        return Ok(error_response(404, "Ese motociclista no tiene carnet subido."));
+    }
+    let kv = ctx.kv("KV")?;
+    let Some(bytes) = kv.get(&format!("carnet:{id}")).bytes().await? else {
+        return Ok(error_response(404, "No encontramos la foto del carnet."));
+    };
+    let b64 = STANDARD.encode(&bytes);
+    json_ok(&json!({ "imagen": format!("data:image/jpeg;base64,{b64}") }))
 }
 
 async fn admin_borrar_usuario(req: Request, ctx: RouteContext<()>) -> Result<Response> {
@@ -2102,6 +2211,7 @@ fn router() -> Router<'static, ()> {
         .patch_async("/api/admin/products/:id", admin_editar_producto)
         .delete_async("/api/admin/products/:id", admin_borrar_producto)
         .get_async("/api/admin/users", admin_listar_usuarios)
+        .get_async("/api/admin/users/:id/carnet", admin_carnet)
         .post_async("/api/admin/users", admin_crear_usuario)
         .patch_async("/api/admin/users/:id", admin_editar_usuario)
         .delete_async("/api/admin/users/:id", admin_borrar_usuario)
