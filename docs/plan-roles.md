@@ -276,3 +276,9 @@ Confirmado: los 4 roles del negocio son cliente, dueño, empleado y motociclista
 - `.github/workflows/deploy.yml`: despliega el Worker y la app en cada push a `main` usando los secretos `CLOUDFLARE_API_TOKEN` y `CLOUDFLARE_ACCOUNT_ID` del repositorio. El token queda centralizado ahí y no en el código.
 - Probado con la API local 8789: alta, edición, borrado y total en ganancias (120 → neto 570). El resumen mostró la línea "Ingresos manuales" y el pronóstico siguió generando los 7 días.
 - Publicado: tabla `ingresos` en la base D1 de producción, Worker `f2324f7d` y Pages `d7a0a46e`. Código en GitHub (`main`).
+
+### Pedido en pasos (hecho, 29 dic 2026)
+- El popup "Tu pedido" ahora tiene 3 pasos: (1) Tu pedido, (2) Entrega, (3) Pago y confirmar. Arriba hay una barra de progreso con el nombre de cada paso.
+- En el paso de entrega se valida el nombre, el teléfono y la dirección antes de continuar. "Volver" regresa al paso anterior.
+- La personalización de cada pizza (porciones con modelo 3D partido y aditamentos) sigue al agregar la pizza al carrito.
+- `flutter analyze lib` sin errores y `flutter build web --release` correcto. No se pudo abrir el popup con el navegador sin pantalla (el botón "Continuar" no respondió a los clics automáticos, igual que en la versión anterior). Falta revisarlo en un navegador normal.

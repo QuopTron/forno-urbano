@@ -40,6 +40,7 @@ class _CartDialogState extends State<CartDialog> {
   int? _recojoMin; // null = lo antes posible
   bool _enviando = false;
   bool _prefijado = false;
+  int _paso = 0; // 0 = pedido, 1 = entrega, 2 = pago
   String? _error;
 
   @override
@@ -153,6 +154,13 @@ class _CartDialogState extends State<CartDialog> {
         : 0;
     final total = subtotal + envio;
     final catalogo = state.menu?.negocio.aditamentos ?? const [];
+    const pasos = ['Tu pedido', 'Entrega', 'Pago'];
+
+    // Avanza al siguiente paso. Valida los campos del paso de entrega.
+    void continuar() {
+      if (_paso == 1 && !_formKey.currentState!.validate()) return;
+      setState(() => _paso = (_paso + 1).clamp(0, 2));
+    }
 
     return ModalShell(
       title: 'Tu pedido',
@@ -227,18 +235,41 @@ class _CartDialogState extends State<CartDialog> {
                       ],
                     ),
                     const SizedBox(height: 10),
-                    FilledButton.icon(
-                      onPressed: _enviando ? null : () => _confirmar(state),
-                      icon: _enviando
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                  strokeWidth: 2, color: Colors.white))
-                          : const Icon(Icons.check_circle_rounded),
-                      label: Text(_enviando
-                          ? 'Creando pedido...'
-                          : 'Confirmar pedido · ${formatBs(total)}'),
+                    Row(
+                      children: [
+                        if (_paso > 0) ...[
+                          OutlinedButton.icon(
+                            onPressed: () => setState(() => _paso--),
+                            icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                            label: const Text('Volver'),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                        Expanded(
+                          child: _paso < 2
+                              ? FilledButton.icon(
+                                  onPressed: continuar,
+                                  icon: const Icon(Icons.arrow_forward_rounded),
+                                  label: const Text('Continuar'),
+                                )
+                              : FilledButton.icon(
+                                  onPressed: _enviando
+                                      ? null
+                                      : () => _confirmar(state),
+                                  icon: _enviando
+                                      ? const SizedBox(
+                                          width: 18,
+                                          height: 18,
+                                          child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              color: Colors.white))
+                                      : const Icon(Icons.check_circle_rounded),
+                                  label: Text(_enviando
+                                      ? 'Creando pedido...'
+                                      : 'Confirmar pedido · ${formatBs(total)}'),
+                                ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -272,6 +303,40 @@ class _CartDialogState extends State<CartDialog> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  Row(
+                    children: [
+                      for (var i = 0; i < pasos.length; i++) ...[
+                        Expanded(
+                          child: Column(
+                            children: [
+                              Container(
+                                height: 4,
+                                decoration: BoxDecoration(
+                                  color: _paso >= i ? Brand.rojo : Brand.borde,
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                pasos[i],
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: _paso == i
+                                      ? FontWeight.w800
+                                      : FontWeight.w500,
+                                  color: _paso == i
+                                      ? Brand.texto
+                                      : Brand.textoSuave,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (i < pasos.length - 1) const SizedBox(width: 6),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 14),
                   if (!state.isLogged) ...[
                     Container(
                       padding: const EdgeInsets.all(10),
@@ -297,198 +362,203 @@ class _CartDialogState extends State<CartDialog> {
                     ),
                     const SizedBox(height: 12),
                   ],
-                  ...items.map((l) {
-                    final p = state.productById(l.productoId);
-                    if (p == null) return const SizedBox.shrink();
-                    final precio = state.precioLinea(l);
-                    final detalle = resumenLinea(l, catalogo,
-                        slice: p.categoria == 'slice');
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: Row(
-                        children: [
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(12),
-                            child: ProductImage(p.imagen,
-                                width: 56, height: 56),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(p.nombre,
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.w800,
-                                        color: Brand.texto)),
-                                Text(detalle,
-                                    style: const TextStyle(
-                                        color: Brand.textoSuave, fontSize: 11.5)),
-                                Text(
-                                  '${formatBs(precio)} c/u · ${formatBs(precio * l.cantidad)}',
-                                  style: const TextStyle(
-                                      color: Brand.textoSuave, fontSize: 13),
-                                ),
-                              ],
-                            ),
-                          ),
-                          QtyStepper(
-                            value: l.cantidad,
-                            onMinus: () => state.cambiarCantidadLinea(
-                                l.clave, l.cantidad - 1),
-                            onPlus: () => state.cambiarCantidadLinea(
-                                l.clave, l.cantidad + 1),
-                          ),
-                        ],
-                      ),
-                    );
-                  }),
-                  const Divider(height: 22),
-                  const Text('¿Cómo quieres recibir tu pedido?',
-                      style: TextStyle(
-                          fontWeight: FontWeight.w800, color: Brand.texto)),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _MetodoCard(
-                          icon: Icons.delivery_dining_rounded,
-                          color: Brand.naranja,
-                          titulo: 'Delivery',
-                          subtitulo: 'Por motito',
-                          selected: _metodo == 'delivery',
-                          onTap: () => setState(() => _metodo = 'delivery'),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: _MetodoCard(
-                          icon: Icons.storefront_rounded,
-                          color: Brand.verdeOscuro,
-                          titulo: 'Recojo',
-                          subtitulo: 'En el local',
-                          selected: _metodo == 'recojo',
-                          onTap: () => setState(() => _metodo = 'recojo'),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  TextFormField(
-                    controller: _nombre,
-                    textInputAction: TextInputAction.next,
-                    textCapitalization: TextCapitalization.words,
-                    decoration: const InputDecoration(
-                      labelText: 'Tu nombre',
-                      prefixIcon: Icon(Icons.person_rounded,
-                          color: Brand.rojo),
-                    ),
-                    validator: (v) => (v == null || v.trim().length < 2)
-                        ? 'Escribe tu nombre.'
-                        : null,
-                  ),
-                  const SizedBox(height: 10),
-                  TextFormField(
-                    controller: _telefono,
-                    keyboardType: TextInputType.phone,
-                    textInputAction: TextInputAction.next,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.allow(RegExp(r'[0-9 +]')),
-                    ],
-                    decoration: const InputDecoration(
-                      labelText: 'Teléfono / WhatsApp',
-                      prefixIcon:
-                          Icon(Icons.phone_rounded, color: Brand.verdeOscuro),
-                    ),
-                    validator: (v) {
-                      final digits = (v ?? '').replaceAll(RegExp(r'\D'), '');
-                      return digits.length < 6
-                          ? 'Escribe un teléfono válido.'
-                          : null;
-                    },
-                  ),
-                  if (_metodo == 'delivery') ...[
-                    const SizedBox(height: 12),
-                    const Text('¿A dónde te lo llevamos?',
-                        style: TextStyle(
-                            fontWeight: FontWeight.w800, color: Brand.texto)),
-                    const SizedBox(height: 8),
-                    SelectorEntrega(
-                      ubicaciones: state.ubicaciones,
-                      ubicacionId: _ubicacionId,
-                      direccion: _direccion,
-                      onElegir: (u) => setState(() => _marcarUbicacion(u)),
-                    ),
-                    if (negocio != null) ...[
-                      const SizedBox(height: 6),
-                      Text('Local: ${negocio.direccion}',
-                          style: const TextStyle(
-                              color: Brand.textoSuave, fontSize: 12.5)),
-                    ],
-                  ] else ...[
-                    const SizedBox(height: 12),
-                    const Text('¿Para cuándo lo recoges?',
-                        style: TextStyle(
-                            fontWeight: FontWeight.w800, color: Brand.texto)),
-                    const SizedBox(height: 8),
-                    ChipsRecojo(
-                      seleccion: _recojoMin,
-                      onCambio: (v) => setState(() => _recojoMin = v),
-                    ),
-                    if (negocio != null) ...[
-                      const SizedBox(height: 10),
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: Brand.verdeOscuro.withValues(alpha: 0.08),
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                              color:
-                                  Brand.verdeOscuro.withValues(alpha: 0.25)),
-                        ),
+                  if (_paso == 0) ...[
+                    ...items.map((l) {
+                      final p = state.productById(l.productoId);
+                      if (p == null) return const SizedBox.shrink();
+                      final precio = state.precioLinea(l);
+                      final detalle = resumenLinea(l, catalogo,
+                          slice: p.categoria == 'slice');
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
                         child: Row(
                           children: [
-                            const Icon(Icons.location_on_rounded,
-                                color: Brand.verdeOscuro, size: 20),
-                            const SizedBox(width: 8),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(12),
+                              child: ProductImage(p.imagen,
+                                  width: 56, height: 56),
+                            ),
+                            const SizedBox(width: 10),
                             Expanded(
-                              child: Text(
-                                'Recoges en: ${negocio.direccion}',
-                                style: const TextStyle(
-                                    color: Brand.texto,
-                                    fontWeight: FontWeight.w600),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(p.nombre,
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          color: Brand.texto)),
+                                  Text(detalle,
+                                      style: const TextStyle(
+                                          color: Brand.textoSuave,
+                                          fontSize: 11.5)),
+                                  Text(
+                                    '${formatBs(precio)} c/u · ${formatBs(precio * l.cantidad)}',
+                                    style: const TextStyle(
+                                        color: Brand.textoSuave, fontSize: 13),
+                                  ),
+                                ],
                               ),
+                            ),
+                            QtyStepper(
+                              value: l.cantidad,
+                              onMinus: () => state.cambiarCantidadLinea(
+                                  l.clave, l.cantidad - 1),
+                              onPlus: () => state.cambiarCantidadLinea(
+                                  l.clave, l.cantidad + 1),
                             ),
                           ],
                         ),
-                      ),
-                    ],
+                      );
+                    }),
                   ],
-                  const SizedBox(height: 10),
-                  TextFormField(
-                    controller: _notas,
-                    maxLines: 2,
-                    decoration: const InputDecoration(
-                      labelText: 'Notas (opcional)',
-                      hintText: 'Ej: sin cebolla, tocar el timbre...',
-                      prefixIcon: Icon(Icons.edit_note_rounded,
-                          color: Brand.amarillo),
+                  if (_paso == 1) ...[
+                    const Text('¿Cómo quieres recibir tu pedido?',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w800, color: Brand.texto)),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _MetodoCard(
+                            icon: Icons.delivery_dining_rounded,
+                            color: Brand.naranja,
+                            titulo: 'Delivery',
+                            subtitulo: 'Por motito',
+                            selected: _metodo == 'delivery',
+                            onTap: () => setState(() => _metodo = 'delivery'),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _MetodoCard(
+                            icon: Icons.storefront_rounded,
+                            color: Brand.verdeOscuro,
+                            titulo: 'Recojo',
+                            subtitulo: 'En el local',
+                            selected: _metodo == 'recojo',
+                            onTap: () => setState(() => _metodo = 'recojo'),
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                  const SizedBox(height: 14),
-                  SelectorPago(
-                    metodo: _pagoMetodo,
-                    onMetodo: (m) => setState(() => _pagoMetodo = m),
-                    pagaCon: _pagaCon,
-                    total: total,
-                    moneda: negocio?.moneda ?? 'Bs',
-                  ),
-                  const SizedBox(height: 14),
-                  ResumenCostos(
-                    subtotal: subtotal,
-                    envio: envio,
-                    moneda: negocio?.moneda ?? 'Bs',
-                  ),
+                    const SizedBox(height: 14),
+                    TextFormField(
+                      controller: _nombre,
+                      textInputAction: TextInputAction.next,
+                      textCapitalization: TextCapitalization.words,
+                      decoration: const InputDecoration(
+                        labelText: 'Tu nombre',
+                        prefixIcon:
+                            Icon(Icons.person_rounded, color: Brand.rojo),
+                      ),
+                      validator: (v) => (v == null || v.trim().length < 2)
+                          ? 'Escribe tu nombre.'
+                          : null,
+                    ),
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: _telefono,
+                      keyboardType: TextInputType.phone,
+                      textInputAction: TextInputAction.next,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.allow(RegExp(r'[0-9 +]')),
+                      ],
+                      decoration: const InputDecoration(
+                        labelText: 'Teléfono / WhatsApp',
+                        prefixIcon: Icon(Icons.phone_rounded,
+                            color: Brand.verdeOscuro),
+                      ),
+                      validator: (v) {
+                        final digits = (v ?? '').replaceAll(RegExp(r'\D'), '');
+                        return digits.length < 6
+                            ? 'Escribe un teléfono válido.'
+                            : null;
+                      },
+                    ),
+                    if (_metodo == 'delivery') ...[
+                      const SizedBox(height: 12),
+                      const Text('¿A dónde te lo llevamos?',
+                          style: TextStyle(
+                              fontWeight: FontWeight.w800, color: Brand.texto)),
+                      const SizedBox(height: 8),
+                      SelectorEntrega(
+                        ubicaciones: state.ubicaciones,
+                        ubicacionId: _ubicacionId,
+                        direccion: _direccion,
+                        onElegir: (u) => setState(() => _marcarUbicacion(u)),
+                      ),
+                      if (negocio != null) ...[
+                        const SizedBox(height: 6),
+                        Text('Local: ${negocio.direccion}',
+                            style: const TextStyle(
+                                color: Brand.textoSuave, fontSize: 12.5)),
+                      ],
+                    ] else ...[
+                      const SizedBox(height: 12),
+                      const Text('¿Para cuándo lo recoges?',
+                          style: TextStyle(
+                              fontWeight: FontWeight.w800, color: Brand.texto)),
+                      const SizedBox(height: 8),
+                      ChipsRecojo(
+                        seleccion: _recojoMin,
+                        onCambio: (v) => setState(() => _recojoMin = v),
+                      ),
+                      if (negocio != null) ...[
+                        const SizedBox(height: 10),
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: Brand.verdeOscuro.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                                color:
+                                    Brand.verdeOscuro.withValues(alpha: 0.25)),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.location_on_rounded,
+                                  color: Brand.verdeOscuro, size: 20),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Recoges en: ${negocio.direccion}',
+                                  style: const TextStyle(
+                                      color: Brand.texto,
+                                      fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ],
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: _notas,
+                      maxLines: 2,
+                      decoration: const InputDecoration(
+                        labelText: 'Notas (opcional)',
+                        hintText: 'Ej: sin cebolla, tocar el timbre...',
+                        prefixIcon:
+                            Icon(Icons.edit_note_rounded, color: Brand.amarillo),
+                      ),
+                    ),
+                  ],
+                  if (_paso == 2) ...[
+                    SelectorPago(
+                      metodo: _pagoMetodo,
+                      onMetodo: (m) => setState(() => _pagoMetodo = m),
+                      pagaCon: _pagaCon,
+                      total: total,
+                      moneda: negocio?.moneda ?? 'Bs',
+                    ),
+                    const SizedBox(height: 14),
+                    ResumenCostos(
+                      subtotal: subtotal,
+                      envio: envio,
+                      moneda: negocio?.moneda ?? 'Bs',
+                    ),
+                  ],
                 ],
               ),
             ),
