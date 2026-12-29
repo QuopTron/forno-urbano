@@ -1,0 +1,11 @@
+CREATE TABLE IF NOT EXISTS sedes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  nombre TEXT NOT NULL,
+  direccion TEXT NOT NULL DEFAULT '',
+  horario TEXT NOT NULL DEFAULT '',
+  lat REAL,
+  lng REAL,
+  activo INTEGER NOT NULL DEFAULT 1,
+  orden INTEGER NOT NULL DEFAULT 0,
+  creado_en TEXT DEFAULT (datetime('now'))
+);

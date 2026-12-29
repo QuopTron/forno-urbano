@@ -13,6 +13,7 @@ import 'gestion_tab.dart';
 import 'models.dart';
 import 'negocio_tab.dart';
 import 'reportar_error_dialog.dart';
+import 'sedes_gestion.dart';
 import 'theme.dart';
 import 'utils.dart';
 import 'venta_rapida_dialog.dart';
@@ -78,6 +79,11 @@ class _AdminDialogState extends State<AdminDialog> {
         label: 'Negocio',
         icon: Icons.storefront_rounded,
         color: Brand.verdeOscuro
+      ));
+      tabs.add((
+        label: 'Sedes',
+        icon: Icons.location_city_rounded,
+        color: Brand.azul
       ));
       tabs.add((
         label: 'Gestión',
@@ -241,6 +247,7 @@ class _AdminDialogState extends State<AdminDialog> {
                 'Productos' => _ProductsTab(key: const ValueKey('products')),
                 'QR y pago' => _QrTab(key: const ValueKey('qr')),
                 'Negocio' => const NegocioTab(key: ValueKey('negocio')),
+                'Sedes' => const SedesGestion(key: ValueKey('sedes')),
                 'Gestión' => const GestionTab(key: ValueKey('gestion')),
                 _ => _UsersTab(key: const ValueKey('users')),
               },

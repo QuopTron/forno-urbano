@@ -6,6 +6,7 @@ import 'gestion_modelos.dart';
 import 'models.dart';
 import 'root_modelos.dart';
 import 'root_resumen_modelos.dart';
+import 'sede.dart';
 import 'ubicacion.dart';
 
 /// URL del Worker Rust. Se puede cambiar al compilar con:
@@ -616,6 +617,61 @@ class Api {
 
   static Future<void> adminBorrarEgreso(String token, int id) async {
     await _send('DELETE', '/api/admin/egresos/$id', token: token);
+  }
+
+  /// Sedes del local: públicas (activas) y CRUD del dueño.
+  static Future<List<Sede>> sedes({String? token}) async {
+    final data = await _get('/api/sedes', token: token);
+    return ((data['sedes'] as List?) ?? const [])
+        .map((e) => Sede.fromJson((e as Map).cast<String, dynamic>()))
+        .toList();
+  }
+
+  static Future<List<Sede>> adminSedes(String token) async {
+    final data = await _get('/api/admin/sedes', token: token);
+    return ((data['sedes'] as List?) ?? const [])
+        .map((e) => Sede.fromJson((e as Map).cast<String, dynamic>()))
+        .toList();
+  }
+
+  static Future<Sede> adminCrearSede(String token,
+      {required String nombre,
+      required String direccion,
+      required String horario,
+      double? lat,
+      double? lng,
+      bool activo = true}) async {
+    final data = await _send('POST', '/api/admin/sedes', token: token, body: {
+      'nombre': nombre,
+      'direccion': direccion,
+      'horario': horario,
+      'lat': lat,
+      'lng': lng,
+      'activo': activo,
+    });
+    return Sede.fromJson((data['sede'] as Map).cast<String, dynamic>());
+  }
+
+  static Future<Sede> adminActualizarSede(String token, int id,
+      {required String nombre,
+      required String direccion,
+      required String horario,
+      double? lat,
+      double? lng,
+      bool activo = true}) async {
+    final data = await _send('PUT', '/api/admin/sedes/$id', token: token, body: {
+      'nombre': nombre,
+      'direccion': direccion,
+      'horario': horario,
+      'lat': lat,
+      'lng': lng,
+      'activo': activo,
+    });
+    return Sede.fromJson((data['sede'] as Map).cast<String, dynamic>());
+  }
+
+  static Future<void> adminBorrarSede(String token, int id) async {
+    await _send('DELETE', '/api/admin/sedes/$id', token: token);
   }
 
   /// Ingresos manuales del dueño (no pedidos).

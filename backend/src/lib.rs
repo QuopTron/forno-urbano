@@ -16,6 +16,7 @@ mod puntos_rojos;
 mod reportes;
 mod reportes_reglas;
 mod roles;
+mod sedes;
 mod root;
 mod root_usuarios;
 mod ubicacion_reglas;
@@ -2173,6 +2174,7 @@ fn router() -> Router<'static, ()> {
         .get_async("/api/health", health)
         .get_async("/api/menu", get_menu)
         .get_async("/api/config", get_config)
+        .get_async("/api/sedes", sedes::listar)
         .get_async("/api/qr", get_qr)
         .get_async("/api/productos/:id/imagen", get_product_image)
         .post_async("/api/orders", crear_pedido)
@@ -2199,6 +2201,10 @@ fn router() -> Router<'static, ()> {
         .get_async("/api/root/usuarios", root_usuarios::usuarios)
         .get_async("/api/root/fallos", fallos::listar)
         .patch_async("/api/root/usuarios/:id", root_usuarios::cambiar_usuario)
+        .get_async("/api/admin/sedes", sedes::admin_listar)
+        .post_async("/api/admin/sedes", sedes::crear)
+        .put_async("/api/admin/sedes/:id", sedes::actualizar)
+        .delete_async("/api/admin/sedes/:id", sedes::borrar)
         .get_async("/api/admin/gestion", gestion::resumen)
         .get_async("/api/admin/egresos", egresos::listar)
         .post_async("/api/admin/egresos", egresos::crear)

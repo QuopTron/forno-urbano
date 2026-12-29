@@ -282,3 +282,11 @@ Confirmado: los 4 roles del negocio son cliente, dueño, empleado y motociclista
 - En el paso de entrega se valida el nombre, el teléfono y la dirección antes de continuar. "Volver" regresa al paso anterior.
 - La personalización de cada pizza (porciones con modelo 3D partido y aditamentos) sigue al agregar la pizza al carrito.
 - `flutter analyze lib` sin errores y `flutter build web --release` correcto. No se pudo abrir el popup con el navegador sin pantalla (el botón "Continuar" no respondió a los clics automáticos, igual que en la versión anterior). Falta revisarlo en un navegador normal.
+
+### Sedes con mapa y horario (hecho, 29 dic 2026)
+- Nueva tabla `sedes`: el dueño crea, edita y borra una o más sedes. Cada sede tiene nombre, dirección, horario y un punto en el mapa de Sucre.
+- Panel del local > pestaña "Sedes": lista las sedes con su dirección y horario, y abre el editor con mapa, campo de horario y botón de activa/inactiva.
+- `GET /api/sedes` es público (solo activas). El resto (`/api/admin/sedes`) es solo del dueño.
+- El cliente ya podía crear y editar sus ubicaciones con mapa (Mis ubicaciones).
+- Probado con la API local 8789: crear sin sesión (401), como cliente (403), como dueño (201), listar público, editar y borrar. Captura del editor con mapa y de la pestaña Sedes correcta. `flutter analyze` y `cargo check` sin errores.
+- Publicado: tabla `sedes` en D1, Worker `61fe1209` y Pages `ef47217d`.
