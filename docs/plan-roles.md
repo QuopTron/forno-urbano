@@ -290,3 +290,10 @@ Confirmado: los 4 roles del negocio son cliente, dueño, empleado y motociclista
 - El cliente ya podía crear y editar sus ubicaciones con mapa (Mis ubicaciones).
 - Probado con la API local 8789: crear sin sesión (401), como cliente (403), como dueño (201), listar público, editar y borrar. Captura del editor con mapa y de la pestaña Sedes correcta. `flutter analyze` y `cargo check` sin errores.
 - Publicado: tabla `sedes` en D1, Worker `61fe1209` y Pages `ef47217d`.
+
+### Selector de sede en el recojo (hecho, 29 dic 2026)
+- En el paso "Entrega" del pedido, si el cliente elige Recojo, ve las sedes activas como opciones y la dirección/horario de la elegida.
+- La sede elegida se guarda en la dirección del pedido de recojo (ej. "Sucursal Centro · Av. Hernando Siles 100").
+- La sección "NUESTRAS SEDES" del negocio se vio en captura con la sede de prueba.
+- Probado con API local: pedido de recojo con la dirección de la sede (201).
+- Publicado: Pages `8bd16ad3` (Worker sin cambios en este paso).

@@ -10,6 +10,7 @@ import 'checkout_partes.dart';
 import 'checkout_pago.dart';
 import 'entrega_reglas.dart';
 import 'models.dart';
+import 'sede.dart';
 import 'theme.dart';
 import 'ubicacion.dart';
 import 'utils.dart';
@@ -41,6 +42,8 @@ class _CartDialogState extends State<CartDialog> {
   bool _enviando = false;
   bool _prefijado = false;
   int _paso = 0; // 0 = pedido, 1 = entrega, 2 = pago
+  List<Sede> _sedes = const [];
+  int? _sedeId; // sede elegida para el recojo
   String? _error;
 
   @override
@@ -56,7 +59,35 @@ class _CartDialogState extends State<CartDialog> {
       // Si el cliente ya tiene ubicaciones guardadas, se elige la primera.
       final ubicaciones = AppScope.read(context).ubicaciones;
       if (ubicaciones.isNotEmpty) _marcarUbicacion(ubicaciones.first);
+      _cargarSedes();
     }
+  }
+
+  /// Pide las sedes activas para el selector de recojo (silencioso si falla).
+  Future<void> _cargarSedes() async {
+    try {
+      final lista = await Api.sedes();
+      if (mounted && lista.isNotEmpty) {
+        setState(() {
+          _sedes = lista;
+          _sedeId ??= lista.first.id;
+        });
+      }
+    } catch (_) {}
+  }
+
+  /// Sede elegida para el recojo (la primera si no hay una marcada).
+  Sede? get _sedeElegida {
+    if (_sedes.isEmpty) return null;
+    return _sedes.firstWhere((s) => s.id == _sedeId,
+        orElse: () => _sedes.first);
+  }
+
+  /// Texto de la sede elegida; se guarda como dirección del pedido de recojo.
+  String? _textoSede() {
+    final s = _sedeElegida;
+    if (s == null) return null;
+    return s.direccion.isEmpty ? s.nombre : '${s.nombre} · ${s.direccion}';
   }
 
   /// Marca una ubicación guardada para el delivery (null = otra dirección).
@@ -121,7 +152,7 @@ class _CartDialogState extends State<CartDialog> {
         nombre: _nombre.text,
         telefono: _telefono.text,
         metodo: _metodo,
-        direccion: _metodo == 'delivery' ? _direccion.text : null,
+        direccion: _metodo == 'delivery' ? _direccion.text : _textoSede(),
         notas: _notas.text,
         pagoMetodo: _pagoMetodo,
         pagaCon: pagaCon,
@@ -503,7 +534,28 @@ class _CartDialogState extends State<CartDialog> {
                         seleccion: _recojoMin,
                         onCambio: (v) => setState(() => _recojoMin = v),
                       ),
-                      if (negocio != null) ...[
+                      if (_sedes.isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        const Text('¿En qué sede lo recoges?',
+                            style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                color: Brand.texto)),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final s in _sedes)
+                              ChoiceChip(
+                                label: Text(s.nombre),
+                                selected: s.id == _sedeElegida?.id,
+                                onSelected: (_) =>
+                                    setState(() => _sedeId = s.id),
+                              ),
+                          ],
+                        ),
+                      ],
+                      if (_sedeElegida != null) ...[
                         const SizedBox(height: 10),
                         Container(
                           padding: const EdgeInsets.all(12),
@@ -514,22 +566,40 @@ class _CartDialogState extends State<CartDialog> {
                                 color:
                                     Brand.verdeOscuro.withValues(alpha: 0.25)),
                           ),
-                          child: Row(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Icon(Icons.location_on_rounded,
-                                  color: Brand.verdeOscuro, size: 20),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  'Recoges en: ${negocio.direccion}',
-                                  style: const TextStyle(
-                                      color: Brand.texto,
-                                      fontWeight: FontWeight.w600),
-                                ),
+                              Row(
+                                children: [
+                                  const Icon(Icons.location_on_rounded,
+                                      color: Brand.verdeOscuro, size: 20),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      'Recoges en: ${_sedeElegida!.direccion.isEmpty ? _sedeElegida!.nombre : _sedeElegida!.direccion}',
+                                      style: const TextStyle(
+                                          color: Brand.texto,
+                                          fontWeight: FontWeight.w600),
+                                    ),
+                                  ),
+                                ],
                               ),
+                              if (_sedeElegida!.horario.isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 4, left: 28),
+                                  child: Text('Horario: ${_sedeElegida!.horario}',
+                                      style: const TextStyle(
+                                          color: Brand.textoSuave,
+                                          fontSize: 12.5)),
+                                ),
                             ],
                           ),
                         ),
+                      ] else if (negocio != null) ...[
+                        const SizedBox(height: 10),
+                        Text('Recoges en: ${negocio.direccion}',
+                            style: const TextStyle(
+                                color: Brand.textoSuave, fontSize: 12.5)),
                       ],
                     ],
                     const SizedBox(height: 10),
