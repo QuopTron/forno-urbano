@@ -3,6 +3,7 @@ import 'api.dart';
 import 'app_state.dart';
 import 'cabecera_root.dart';
 import 'root_modelos.dart';
+import 'root_fallos.dart';
 import 'root_reportes.dart';
 import 'root_resumen_modelos.dart';
 import 'root_resumen.dart';
@@ -24,8 +25,9 @@ class _VistaRootState extends State<VistaRoot> {
   ResumenRoot? _resumen;
   List<ReporteError>? _reportes;
   List<UsuarioRoot>? _usuarios;
+  FallosRoot? _fallos;
   String? _error;
-  int _seccion = 0; // Resumen | Reportes | Usuarios
+  int _seccion = 0; // Resumen | Reportes | Fallos | Usuarios
   String _filtro = '';
 
   @override
@@ -41,11 +43,13 @@ class _VistaRootState extends State<VistaRoot> {
       final resumen = await Api.rootResumen(token);
       final reportes = await Api.rootReportes(token, estado: _filtro);
       final usuarios = await Api.rootUsuarios(token);
+      final fallos = await Api.rootFallos(token);
       if (!mounted) return;
       setState(() {
         _resumen = resumen;
         _reportes = reportes;
         _usuarios = usuarios;
+        _fallos = fallos;
         _error = null;
       });
     } on ApiException catch (e) {
@@ -90,9 +94,9 @@ class _VistaRootState extends State<VistaRoot> {
           spacing: 8,
           runSpacing: 6,
           children: [
-            for (var i = 0; i < 3; i++)
+            for (var i = 0; i < 4; i++)
               ChoiceChip(
-                label: Text(['Resumen', 'Reportes', 'Usuarios'][i]),
+                label: Text(['Resumen', 'Reportes', 'Fallos', 'Usuarios'][i]),
                 selected: _seccion == i,
                 onSelected: (_) => setState(() => _seccion = i),
               ),
@@ -106,6 +110,10 @@ class _VistaRootState extends State<VistaRoot> {
               onFiltro: _filtrar,
               onCambio: _cargar),
         if (_seccion == 2)
+          RootFallos(
+              fallos: _fallos ??
+                  const FallosRoot(pedidos: [], errores: [])),
+        if (_seccion == 3)
           RootUsuarios(
               usuarios: _usuarios ?? const [], onCambio: _cambiarUsuario),
       ],

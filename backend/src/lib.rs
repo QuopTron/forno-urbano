@@ -1,4 +1,5 @@
 mod auth;
+mod fallos;
 mod caja;
 mod caja_datos;
 mod checkout_reglas;
@@ -2196,6 +2197,7 @@ fn router() -> Router<'static, ()> {
         .patch_async("/api/root/reportes/:id", reportes::actualizar)
         .get_async("/api/root/resumen", root::resumen)
         .get_async("/api/root/usuarios", root_usuarios::usuarios)
+        .get_async("/api/root/fallos", fallos::listar)
         .patch_async("/api/root/usuarios/:id", root_usuarios::cambiar_usuario)
         .get_async("/api/admin/gestion", gestion::resumen)
         .get_async("/api/admin/egresos", egresos::listar)
@@ -2234,6 +2236,9 @@ pub async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         .get("Origin")?
         .unwrap_or_else(|| "*".to_string());
 
+    let ruta = req.path();
+    let metodo = req.method().to_string();
+    let env_log = env.clone();
     let mut res = if req.method() == Method::Options {
         Response::empty()?.with_status(204)
     } else {
@@ -2241,6 +2246,18 @@ pub async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
             Ok(r) => r,
             Err(e) => {
                 console_error!("Error en la API: {e}");
+                if let Ok(db) = env_log.d1("DB") {
+                    if let Ok(stmt) = db
+                        .prepare("INSERT INTO errores (ruta, metodo, mensaje) VALUES (?, ?, ?)")
+                        .bind(&[
+                            JsValue::from_str(&ruta),
+                            JsValue::from_str(&metodo),
+                            JsValue::from_str(&e.to_string()),
+                        ])
+                    {
+                        let _ = stmt.run().await;
+                    }
+                }
                 error_response(500, "Error interno del servidor.")
             }
         }

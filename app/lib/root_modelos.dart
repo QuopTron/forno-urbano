@@ -77,6 +77,66 @@ class UsuarioRoot {
       );
 }
 
+/// Pedido con un problema que root debe mirar.
+class PedidoProblema {
+  final String codigo, nombre, estado, pagoEstado, metodo, motivo, creadoEn;
+  const PedidoProblema({
+    required this.codigo,
+    required this.nombre,
+    required this.estado,
+    required this.pagoEstado,
+    required this.metodo,
+    required this.motivo,
+    required this.creadoEn,
+  });
+
+  factory PedidoProblema.fromJson(Map<String, dynamic> j) => PedidoProblema(
+        codigo: '${j['codigo'] ?? ''}',
+        nombre: '${j['nombre'] ?? ''}',
+        estado: '${j['estado'] ?? ''}',
+        pagoEstado: '${j['pago_estado'] ?? ''}',
+        metodo: '${j['metodo'] ?? ''}',
+        motivo: '${j['motivo'] ?? ''}',
+        creadoEn: '${j['creado_en'] ?? ''}',
+      );
+}
+
+/// Error reciente del Worker.
+class ErrorSistema {
+  final int id;
+  final String ruta, metodo, mensaje, creadoEn;
+  const ErrorSistema({
+    required this.id,
+    required this.ruta,
+    required this.metodo,
+    required this.mensaje,
+    required this.creadoEn,
+  });
+
+  factory ErrorSistema.fromJson(Map<String, dynamic> j) => ErrorSistema(
+        id: aEntero(j['id']),
+        ruta: '${j['ruta'] ?? ''}',
+        metodo: '${j['metodo'] ?? ''}',
+        mensaje: '${j['mensaje'] ?? ''}',
+        creadoEn: '${j['creado_en'] ?? ''}',
+      );
+}
+
+class FallosRoot {
+  final List<PedidoProblema> pedidos;
+  final List<ErrorSistema> errores;
+  const FallosRoot({required this.pedidos, required this.errores});
+
+  factory FallosRoot.fromJson(Map<String, dynamic> j) => FallosRoot(
+        pedidos: ((j['pedidosProblematicos'] as List?) ?? const [])
+            .map((e) => PedidoProblema.fromJson((e as Map).cast<String, dynamic>()))
+            .toList(),
+        errores: ((j['errores'] as List?) ?? const [])
+            .map((e) => ErrorSistema.fromJson((e as Map).cast<String, dynamic>()))
+            .toList(),
+      );
+}
+
 /// Etiqueta corta de un estado de reporte.
 String etiquetaReporte(String estado) {
   switch (estado) {

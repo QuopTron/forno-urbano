@@ -734,6 +734,11 @@ class Api {
   }
 
   /// Todas las cuentas de la plataforma para root.
+  static Future<FallosRoot> rootFallos(String token) async {
+    final data = await _get('/api/root/fallos', token: token);
+    return FallosRoot.fromJson(data);
+  }
+
   static Future<List<UsuarioRoot>> rootUsuarios(String token) async {
     final data = await _get('/api/root/usuarios', token: token);
     return ((data['usuarios'] as List?) ?? const [])
