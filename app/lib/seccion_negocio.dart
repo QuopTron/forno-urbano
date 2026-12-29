@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'models.dart';
 import 'seccion_negocio_partes.dart';
+import 'sedes_publicas.dart';
 import 'theme.dart';
 import 'utils.dart';
 
@@ -98,6 +99,7 @@ class SeccionNegocio extends StatelessWidget {
                       mode: LaunchMode.externalApplication,
                     ),
                   ),
+                const SedesPublicas(),
               ],
             ),
           ),
